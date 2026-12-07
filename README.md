@@ -137,7 +137,7 @@ Every hour the `Optimizer planner` builds the inputs for each period from now un
 - the expected consumption (see *Consumption learning*);
 - the expected solar yield: the Forecast.Solar power curve integrated over the period, times `solar.factor`.
 
-It then searches all battery paths with **dynamic programming** over the SOC (1% steps) and, with `keepFull`, the cost of the stored energy. Per period the battery can:
+It then searches all battery paths with **dynamic programming** over the SOC (2% steps). Per period the battery can:
 
 | Mode | Battery | Slot |
 |---|---|---|
@@ -148,7 +148,7 @@ It then searches all battery paths with **dynamic programming** over the SOC (1%
 With `keepFull: true` (default) two rules apply:
 
 - **Every charge fills the battery.** After charging from the grid, the battery must be at 100% when it next discharges. Solar surplus forecast in between counts, so on a sunny day the grid adds only what the sun will not. The charge slot's target is then below 100%, and the hold slots after it let the sun fill the rest. A charge at the end of the plan always goes to 100%.
-- **Discharge only above the cost.** The battery self-consumes only when the price is above *cost of the stored energy* ÷ `roundTripEfficiency` + `b_cycle_cost`. That cost is a running average of what went in: grid energy at the price paid, solar at its feed-in value (what exporting it would have earned). It is carried over from one hourly run to the next. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
+- **Discharge only above the cost.** The battery self-consumes only when the price is above *cost of the stored energy* ÷ `roundTripEfficiency` + `b_cycle_cost`. That cost is a running average of what went in: grid energy at the price paid, solar at its feed-in value (what exporting it would have earned). The planner first assumes today's cost for every period, then recomputes the cost along the resulting plan and plans again, at most 3 times (usually 2) until it no longer changes. The cost is carried over from one hourly run to the next. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
 
 Within these rules the optimizer still chooses the cheapest timing. It may hold above the threshold to keep energy for a higher peak later, and it skips charging when a full charge would cost more than it saves.
 
@@ -162,7 +162,7 @@ Some consequences:
 - With `keepFull: false` it charges only as much as the plan needs, so a charge run may stop at e.g. 70%.
 - Consecutive charge periods become one slot with the SOC at the end of the run as target. The GX spreads the charge over the slot.
 - The dashed **threshold** is the discharge limit: cost of the stored energy ÷ efficiency + `b_cycle_cost` (with `keepFull: false`, the value of one more kWh from the battery later in the plan). It plays the same role as the rules planner's threshold, but it follows the energy actually in the battery.
-- A run takes about 0.1 s on a laptop for 48 hours of quarters, so a few seconds at most on a GX.
+- It is kept light for the GX: a run over 48 hours of quarters takes about 30 ms on a laptop (an earlier version took about 10× longer and made Node-RED on a Cerbo GX unresponsive). The time is shown in the node status.
 - The optimizer does not export from the battery (`Restrictions` 1 in every discharging slot). It only plans for the household load.
 
 `Optimizer plan (per period)` shows one line per hour or quarter:
