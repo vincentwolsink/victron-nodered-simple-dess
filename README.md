@@ -41,6 +41,7 @@ Open the function node **`Edit me: site configuration (On Start tab)`**, switch 
 // Planner
 planner: 'optimizer',            // 'optimizer' or 'rules'
 keepFull: true,                  // optimizer: charge to 100%, discharge only above the stored energy's cost
+planStickiness: 0.01,            // optimizer: EUR per period to change a mode planned on the previous run
 
 // Charge window (rules planner)
 priceInterval: 60,               // 60 = hourly prices, 15 = quarter-hour prices
@@ -91,6 +92,7 @@ Notes:
 - `b_cycle_cost` and `roundTripEfficiency` set the self-consume threshold, see *How it works*. With `roundTripEfficiency: 1` the rule is exactly "price > charge price + battery cost". At 0.85, a kWh from the battery effectively costs `charge price / 0.85`.
 - `minSoc`: set it to your ESS minimum SOC. The optimizer plans the battery down to this level. In self-consume hours the GX ignores the target SOC, so for the GX the value only shapes the plan graph.
 - `planner`: `'optimizer'` or `'rules'`. With the optimizer, `chargeHours` only sets how the energy left at the end of the plan is valued (see *Optimizer*), and `targetSoc` caps charging from the grid; solar may still fill the battery to 100%.
+- `planStickiness`: see *Optimizer*, stable plans.
 - `keepFull`: see *Optimizer*. `false` turns the optimizer into a pure cost minimiser: it may charge partially and discharge whenever that lowers the total cost.
 - `feedInPriceProperty` / `feedInFee`: exported solar is valued at EnergyZero's `base` price (the spot price excluding VAT) minus `feedInFee`. When that value is negative, the slot blocks feed-in (`AllowGridFeedIn` 0). The GX can then curtail PV that supports it.
 - `netMeteringUntil`: Dutch net metering (*salderingsregeling*) ends on 1 January 2027. Until this date the optimizer values export at the import price, as net metering does. From then on it uses the spot price. Set `''` if net metering no longer applies to you.
@@ -147,8 +149,8 @@ It then searches all battery paths with **dynamic programming** over the SOC (2%
 
 With `keepFull: true` (default) two rules apply:
 
-- **Every charge fills the battery.** After charging from the grid, the battery must be at 100% when it next discharges. Solar surplus forecast in between counts, so on a sunny day the grid adds only what the sun will not. The charge slot's target is then below 100%, and the hold slots after it let the sun fill the rest. A charge at the end of the plan always goes to 100%.
-- **Discharge only above the cost.** The battery self-consumes only when the price is above *cost of the stored energy* ÷ `roundTripEfficiency` + `b_cycle_cost`. That cost is a running average of what went in: grid energy at the price paid, solar at its feed-in value (what exporting it would have earned). The planner first assumes today's cost for every period, then recomputes the cost along the resulting plan and plans again, at most 3 times (usually 2) until it no longer changes. The cost is carried over from one hourly run to the next. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
+- **Every charge fills the battery.** After charging from the grid, the battery must be at 100% when it next discharges. Solar surplus forecast in between counts, so on a sunny day the grid adds only what the sun will not. The charge slot's target is then below 100%, and the hold slots after it let the sun fill the rest. If 100% is out of reach before the known prices end (e.g. a charge fell behind and only one cheap hour is left), it charges as much as fits instead of skipping the charge; the next run continues once more prices are known.
+- **Discharge only above the cost.** The battery self-consumes only when the price is above *cost of the stored energy* ÷ `roundTripEfficiency` + `b_cycle_cost`. That cost is a running average of what went in: grid energy at the price paid, solar at its feed-in value (what exporting it would have earned). The planner starts from the costs along the previous run's plan (or the current cost), recomputes the cost along the resulting plan and plans again, at most 3 times (usually 2) until it no longer changes. If it has not settled by then, it keeps the last plan; the next run continues from there. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
 
 Within these rules the optimizer still chooses the cheapest timing. It may hold above the threshold to keep energy for a higher peak later, and it skips charging when a full charge would cost more than it saves.
 
@@ -164,6 +166,8 @@ Some consequences:
 - The dashed **threshold** is the discharge limit: cost of the stored energy ÷ efficiency + `b_cycle_cost` (with `keepFull: false`, the value of one more kWh from the battery later in the plan). It plays the same role as the rules planner's threshold, but it follows the energy actually in the battery.
 - It is kept light for the GX: a run over 48 hours of quarters takes about 30 ms on a laptop (an earlier version took about 10× longer and made Node-RED on a Cerbo GX unresponsive). The time is shown in the node status.
 - The optimizer does not export from the battery (`Restrictions` 1 in every discharging slot). It only plans for the household load.
+
+**Stable plans.** Every run sees slightly different inputs: the real SoC, an updated solar forecast, another learned hour of consumption. Near the end of a discharge, several periods with almost the same price compete for the last kWh, and such small differences would flip them between self-consume and hold. To prevent that, changing the mode of a period that was already planned on the previous run costs `planStickiness` (€0.01 per period). Near-ties keep the earlier choice, which also saves GX writes. Real changes, such as new prices, a clearly different SoC or a much worse forecast, outweigh it. In a simulation of 16 hourly runs with jittered SoC (±1.5%) and solar (±10%) on 15-minute prices, the number of changed periods dropped from about 40 to 5. The node status shows how many periods changed on each run.
 
 `Optimizer plan (per period)` shows one line per hour or quarter:
 
