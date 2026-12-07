@@ -242,7 +242,7 @@ In a two-day simulation with real prices, an hourly run without new prices wrote
 
 Group **7 — Schedule viewer** serves a read-only page with the current plan. Open it at the same address as the Node-RED editor, with `/dess` appended (e.g. `https://venus.local:1881/dess`; if `httpNodeRoot` is set in `settings.js`, it goes in front of `/dess`).
 
-- A bar chart of the price per hour or quarter, coloured by mode (charge / self-consume / hold), with the self-consume threshold as a dashed line, day separators and a "now" marker. With the optimizer it also shows the **planned SOC** as a line on a 0–100% axis on the right. Hover over a bar for its details.
+- A bar chart of the price per hour or quarter, coloured by mode (charge / self-consume / hold), with the self-consume threshold as a dashed line, day separators and a "now" marker. With the optimizer it also shows the **planned SOC** as a line on a 0–100% axis on the right. Below it, a second chart on the same time axis shows the **solar forecast** (area, already scaled by `solar.factor`, as the planner uses it) and the **expected consumption** (line) in kWh per period. Hover over either chart for the details of a period.
 - Summary tiles (current mode, battery SoC, current price vs. threshold, next charge window, planned hours per mode and the number of GX slots used) and a table you can expand. With the optimizer there are also tiles for the expected cost (compared with no battery) and the forecast solar and load, and the table has load, solar, grid and SOC columns.
 - `/dess?format=json` returns the same data as JSON, including `soc: { value, at }`.
 - `/dess?format=ha` returns a compact JSON for Home Assistant, see below.
