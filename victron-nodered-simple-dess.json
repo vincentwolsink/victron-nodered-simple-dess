@@ -14,7 +14,7 @@
     "outputs": 0,
     "timeout": 0,
     "noerr": 0,
-    "initialize": "// =====================================================================\n//  EDIT THIS BLOCK (this \"On Start\" tab), THEN DEPLOY.\n//  It runs on every deploy / restart.\n// =====================================================================\nconst cfg = {\n    // Charge window\n    priceInterval: 60,              // 60 = hourly prices, 15 = quarter-hour prices (plan per 15 minutes)\n    chargeHours: 3,                 // length of the charge window (hours it takes to fill the battery);\n                                    //   with priceInterval 15 also e.g. 2.5 or 2.75\n    targetSoc: 100,                 // SOC to charge to in the charge window\n    priceProperty: 'all_in_with_vat', // EnergyZero price array to use\n    refreshFromHour: 15,            // local hour from which tomorrow's prices are fetched\n\n    // After the charge window: self-consume when price > charge price / roundTripEfficiency + b_cycle_cost,\n    // otherwise hold the battery (no discharge, house on grid)\n    b_cycle_cost: 0.01,             // battery cost per kWh cycled (EUR/kWh)\n    roundTripEfficiency: 1,         // e.g. 0.85 to include charge/discharge losses\n    minSoc: 10,                     // shown as target in self-consume hours (the GX ignores it there);\n                                    //   set to your ESS minimum SOC so the plan graph is realistic\n\n    // Battery, also written to the GX (Dynamic ESS settings)\n    b_max: 10,                      // usable battery capacity (kWh)\n    tb_max: 5,                      // max battery CHARGE power (kW): charge rate in the charge window\n    fb_max: 5,                      // max battery DISCHARGE power (kW)\n    feed_in_possible: true,         // allow solar feed-in to the grid (AllowGridFeedIn)\n\n    // GX schedule slots\n    scheduleSlots: 48,              // 48 on current Venus OS, 4 on older versions\n    writeTargetSoc: true            // also write Schedule/N/TargetSoc (current Venus OS); false on older versions\n};\ncontext.set('cfg', cfg);\nflow.set('cheapestHourDessConfig', cfg);\nnode.status({ fill: 'blue', shape: 'dot', text: 'config loaded' });",
+    "initialize": "// =====================================================================\n//  EDIT THIS BLOCK (this \"On Start\" tab), THEN DEPLOY.\n//  It runs on every deploy / restart.\n// =====================================================================\nconst cfg = {\n    // Planner\n    planner: 'optimizer',           // 'optimizer': cost optimizer with solar forecast and learned consumption\n                                    //   (falls back to the rules below until the GX reports a battery SoC);\n                                    // 'rules': fixed daily charge window + self-consume/hold threshold\n    keepFull: true,                 // optimizer: every grid charge fills the battery to 100% (counting forecast\n                                    //   solar before it is used), and it only discharges when the price is above\n                                    //   the cost of the stored energy / roundTripEfficiency + b_cycle_cost;\n                                    //   false = pure cost minimisation (partial charges)\n\n    // Charge window (rules planner; chargeHours also sets the end-of-plan value in the optimizer)\n    priceInterval: 60,              // 60 = hourly prices, 15 = quarter-hour prices (plan per 15 minutes)\n    chargeHours: 3,                 // length of the charge window (hours it takes to fill the battery);\n                                    //   with priceInterval 15 also e.g. 2.5 or 2.75\n    targetSoc: 100,                 // SOC to charge to in the charge window (optimizer: max SOC from the grid)\n    priceProperty: 'all_in_with_vat', // EnergyZero price array to use\n    refreshFromHour: 15,            // local hour from which tomorrow's prices are fetched\n\n    // Feed-in (optimizer): value of exported solar\n    feedInPriceProperty: 'base',    // EnergyZero price array for feed-in: 'base' = spot price excl. VAT\n    feedInFee: 0,                   // EUR/kWh subtracted from the spot price (supplier fee)\n    netMeteringUntil: '2027-01-01', // until this date export is valued at the import price (saldering); '' = off\n\n    // Solar forecast (optimizer, Forecast.Solar: free, no key; sends these values to api.forecast.solar)\n    solar: {\n        enabled: false,\n        latitude: 52.37,            // your location\n        longitude: 4.89,\n        planes: [                   // one entry per roof plane (Forecast.Solar allows 12 requests/hour)\n            { declination: 35, azimuth: 0, kwp: 4.0 }   // tilt (0 = flat), azimuth (0 = south, -90 = east, 90 = west), kWp\n        ],\n        factor: 0.8                 // plan with this share of the forecast (conservative)\n    },\n\n    // Consumption (optimizer): learned per hour from the GX; this profile (kW per hour 00..23)\n    // is used until there are 3 days of data\n    loadProfileKw: [0.3, 0.25, 0.25, 0.25, 0.25, 0.3, 0.4, 0.5, 0.45, 0.4, 0.4, 0.4,\n                    0.45, 0.4, 0.4, 0.4, 0.5, 0.7, 0.8, 0.75, 0.65, 0.55, 0.45, 0.35],\n    learnDays: 14,                  // days of history for the estimate\n\n    // Self-consume: rules planner threshold; optimizer battery cost and losses.\n    // Rules: self-consume when price > charge price / roundTripEfficiency + b_cycle_cost,\n    // otherwise hold the battery (no discharge, house on grid)\n    b_cycle_cost: 0.01,             // battery cost per kWh cycled (EUR/kWh)\n    roundTripEfficiency: 1,         // e.g. 0.85 to include charge/discharge losses\n    minSoc: 10,                     // your ESS minimum SOC: the optimizer plans the battery down to this;\n                                    //   shown as target in self-consume hours (the GX ignores it there)\n\n    // Battery, also written to the GX (Dynamic ESS settings)\n    b_max: 10,                      // usable battery capacity (kWh)\n    tb_max: 5,                      // max battery CHARGE power (kW): charge rate from grid and solar\n    fb_max: 5,                      // max battery DISCHARGE power (kW)\n    feed_in_possible: true,         // allow solar feed-in to the grid (AllowGridFeedIn)\n\n    // GX schedule slots\n    scheduleSlots: 48,              // 48 on current Venus OS, 4 on older versions\n    writeTargetSoc: true            // also write Schedule/N/TargetSoc (current Venus OS); false on older versions\n};\ncontext.set('cfg', cfg);\nflow.set('cheapestHourDessConfig', cfg);\nnode.status({ fill: 'blue', shape: 'dot', text: 'config loaded' });",
     "finalize": "",
     "libs": [],
     "x": 480,
@@ -57,7 +57,7 @@
     "id": "8434df7eefe44884",
     "type": "comment",
     "name": "START HERE",
-    "info": "1) Open \"Edit me: site configuration (On Start tab)\", go to its **On Start** tab and set the price interval (hourly or 15 minutes), charge window, battery cost and battery values.\n2) Deploy. The configuration is applied on every deploy.\n3) After checking the \"Rules plan (per period)\" debug output, click \"Set DESS mode = 4 (Node-RED)\" once.",
+    "info": "1) Open \"Edit me: site configuration (On Start tab)\", go to its **On Start** tab and set the planner, price interval (hourly or 15 minutes), battery values and costs, feed-in, and the solar forecast (location and panels).\n2) Deploy. The configuration is applied on every deploy.\n3) After checking the \"Optimizer plan (per period)\" debug output, click \"Set DESS mode = 4 (Node-RED)\" once.",
     "x": 150,
     "y": 80,
     "wires": [],
@@ -68,7 +68,7 @@
     "id": "22a32cac72ca4935",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "1 \u2014 Configuration (edit me)",
+    "name": "1 — Configuration (edit me)",
     "style": {
       "label": true
     },
@@ -157,7 +157,7 @@
     "id": "c7a7666febcb476b",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "2 \u2014 Trigger",
+    "name": "2 — Trigger",
     "style": {
       "label": true
     },
@@ -233,7 +233,7 @@
     "id": "196d9d93f2f644d6",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "3 \u2014 EnergyZero prices & charge window",
+    "name": "3 — EnergyZero prices & charge window",
     "style": {
       "label": true
     },
@@ -256,7 +256,7 @@
     "id": "f9aba457925740d8",
     "type": "function",
     "name": "Find cheapest charge window (Europe/Amsterdam)",
-    "func": "const TZ = 'Europe/Amsterdam';\nconst ymdFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });\nconst hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });\nconst hmFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nfunction localParts(d) {\n    return Object.fromEntries(ymdFmt.formatToParts(d).filter(x => x.type !== 'literal').map(x => [x.type, x.value]));\n}\nfunction localYmd(d) {\n    const p = localParts(d);\n    return p.year + '-' + p.month + '-' + p.day;\n}\n// Calendar-day arithmetic on the local date (DST-safe, unlike now + 24h).\nfunction localYmdPlusDays(d, days) {\n    const p = localParts(d);\n    const t = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + days));\n    return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');\n}\nfunction localHour(d) {\n    return parseInt(hourFmt.format(d), 10);\n}\n// Drop targets whose hour has ended; return { targets, active } where active is the earliest remaining.\n// Ended windows are kept for 48 h: the rules planner uses their price as\n// \"what the energy in the battery cost\".\nfunction activeTarget(targets, nowMs) {\n    const kept = {};\n    let active = null;\n    for (const [date, t] of Object.entries(targets || {})) {\n        if (!t || !Number.isInteger(t.hour) || !t.end) continue;\n        const end = Date.parse(t.end);\n        if (end <= nowMs - 48 * 3600 * 1000) continue;\n        kept[date] = t;\n        if (end > nowMs && (!active || Date.parse(t.start) < Date.parse(active.start))) active = t;\n    }\n    return { targets: kept, active };\n}\n\n// Never stops the flow: if prices are missing, msg.found is null and the\n// next node continues with whatever goal is already cached.\nconst cfg = msg.config || flow.get('cheapestHourDessConfig') || {};\nconst key = cfg.priceProperty || 'all_in_with_vat';\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;   // minutes per price period\nconst P = PMIN * 60000;\nconst rows = msg.payload && msg.payload[key];\nmsg.found = null;\nif (!Array.isArray(rows)) {\n    const why = msg.payload && msg.payload.message ? ': ' + msg.payload.message : '';\n    node.warn('EnergyZero has no \"' + key + '\" prices for ' + msg.priceDate + ' yet (HTTP ' + msg.statusCode + why + '). Keeping the cached plan; will retry at the next hourly run.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no prices for ' + msg.priceDate });\n    return msg;\n}\n// Keep all prices (the response holds two or three days) for the rules planner,\n// keyed by period start. Prices cached for another interval are dropped.\nconst sameInterval = (flow.get('cheapestHourDessPriceInterval') || 60) === PMIN;\nconst priceStore = Object.assign({}, sameInterval ? flow.get('cheapestHourDessPrices') || {} : {});\nfor (const row of rows) {\n    const t = row && Date.parse(row.start);\n    const v = row && row.price ? Number(row.price.value) : NaN;\n    if (Number.isFinite(t) && Number.isFinite(v) && Date.parse(row.end) - t === P) priceStore[String(t)] = v;\n}\nflow.set('cheapestHourDessPriceInterval', PMIN);\nfor (const k of Object.keys(priceStore)) if (Number(k) < Date.now() - 3 * 86400000) delete priceStore[k];\nflow.set('cheapestHourDessPrices', priceStore);\nconst candidates = [];\nfor (const row of rows) {\n    if (!row || !row.start || !row.price || row.price.value === undefined || row.price.value === null) continue;\n    const dt = new Date(row.start);\n    if (Number.isNaN(dt.getTime())) continue;\n    if (localYmd(dt) !== msg.priceDate) continue;   // response also contains the previous day\n    const price = Number(row.price.value);\n    if (!Number.isFinite(price) || Date.parse(row.end) - dt.getTime() !== P) continue;\n    candidates.push({ start: row.start, end: row.end, price: price, hour: localHour(dt) });\n}\nif (!candidates.length) {\n    node.warn('No EnergyZero prices found for ' + msg.priceDate + '. Keeping the cached plan; will retry at the next hourly run.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no prices for ' + msg.priceDate });\n    return msg;\n}\n// Cheapest block of chargeHours worth of consecutive periods (lowest average\n// price, ties go to the earliest). With 15-minute prices the block can start\n// at any quarter and chargeHours can be a fraction (rounded to whole periods).\nconst chargeHours = Number(cfg.chargeHours) > 0 ? Number(cfg.chargeHours) : 3;\nconst n = Math.max(1, Math.round(chargeHours * 60 / PMIN));\nconst hours = n * PMIN / 60;\ncandidates.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));\nlet best = null;\nfor (let i = 0; i + n <= candidates.length; i++) {\n    const block = candidates.slice(i, i + n);\n    let contiguous = true;\n    for (let k = 1; k < block.length; k++) {\n        if (Date.parse(block[k].start) - Date.parse(block[k - 1].start) !== P) contiguous = false;\n    }\n    if (!contiguous) continue;\n    const avg = block.reduce((s, c) => s + c.price, 0) / block.length;\n    if (!best || avg < best.price - 1e-12) {\n        const last = block[block.length - 1];\n        const endMs = Date.parse(last.start) + P;\n        best = { hour: block[0].hour, goalHour: localHour(new Date(endMs)), hours: hours, interval: PMIN, price: avg,\n                 start: block[0].start, end: last.end,\n                 label: hmFmt.format(new Date(block[0].start)), endLabel: hmFmt.format(new Date(endMs)) };\n    }\n}\nif (!best) {\n    node.warn('No ' + hours + ' consecutive hours of ' + PMIN + '-minute prices for ' + msg.priceDate + '. Keeping the cached plan.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no ' + hours + 'h window for ' + msg.priceDate });\n    return msg;\n}\nmsg.found = Object.assign({ date: msg.priceDate }, best);\nnode.status({ fill: 'green', shape: 'dot', text: msg.priceDate + ' ' + best.label + '-' + best.endLabel + ' avg ' + best.price.toFixed(4) });\nreturn msg;",
+    "func": "const TZ = 'Europe/Amsterdam';\nconst ymdFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });\nconst hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });\nconst hmFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nfunction localParts(d) {\n    return Object.fromEntries(ymdFmt.formatToParts(d).filter(x => x.type !== 'literal').map(x => [x.type, x.value]));\n}\nfunction localYmd(d) {\n    const p = localParts(d);\n    return p.year + '-' + p.month + '-' + p.day;\n}\n// Calendar-day arithmetic on the local date (DST-safe, unlike now + 24h).\nfunction localYmdPlusDays(d, days) {\n    const p = localParts(d);\n    const t = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + days));\n    return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');\n}\nfunction localHour(d) {\n    return parseInt(hourFmt.format(d), 10);\n}\n// Drop targets whose hour has ended; return { targets, active } where active is the earliest remaining.\n// Ended windows are kept for 48 h: the rules planner uses their price as\n// \"what the energy in the battery cost\".\nfunction activeTarget(targets, nowMs) {\n    const kept = {};\n    let active = null;\n    for (const [date, t] of Object.entries(targets || {})) {\n        if (!t || !Number.isInteger(t.hour) || !t.end) continue;\n        const end = Date.parse(t.end);\n        if (end <= nowMs - 48 * 3600 * 1000) continue;\n        kept[date] = t;\n        if (end > nowMs && (!active || Date.parse(t.start) < Date.parse(active.start))) active = t;\n    }\n    return { targets: kept, active };\n}\n\n// Never stops the flow: if prices are missing, msg.found is null and the\n// next node continues with whatever goal is already cached.\nconst cfg = msg.config || flow.get('cheapestHourDessConfig') || {};\nconst key = cfg.priceProperty || 'all_in_with_vat';\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;   // minutes per price period\nconst P = PMIN * 60000;\nconst rows = msg.payload && msg.payload[key];\nmsg.found = null;\nif (!Array.isArray(rows)) {\n    const why = msg.payload && msg.payload.message ? ': ' + msg.payload.message : '';\n    node.warn('EnergyZero has no \"' + key + '\" prices for ' + msg.priceDate + ' yet (HTTP ' + msg.statusCode + why + '). Keeping the cached plan; will retry at the next hourly run.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no prices for ' + msg.priceDate });\n    return msg;\n}\n// Keep all prices (the response holds two or three days) for the rules planner,\n// keyed by period start. Prices cached for another interval are dropped.\nconst sameInterval = (flow.get('cheapestHourDessPriceInterval') || 60) === PMIN;\nconst priceStore = Object.assign({}, sameInterval ? flow.get('cheapestHourDessPrices') || {} : {});\nfor (const row of rows) {\n    const t = row && Date.parse(row.start);\n    const v = row && row.price ? Number(row.price.value) : NaN;\n    if (Number.isFinite(t) && Number.isFinite(v) && Date.parse(row.end) - t === P) priceStore[String(t)] = v;\n}\nflow.set('cheapestHourDessPriceInterval', PMIN);\nfor (const k of Object.keys(priceStore)) if (Number(k) < Date.now() - 3 * 86400000) delete priceStore[k];\nflow.set('cheapestHourDessPrices', priceStore);\n// Feed-in prices for the optimizer (feedInPriceProperty, default 'base' = spot excl. VAT).\nconst feedRows = msg.payload[cfg.feedInPriceProperty || 'base'];\nconst feedStore = Object.assign({}, sameInterval ? flow.get('cheapestHourDessFeedIn') || {} : {});\nif (Array.isArray(feedRows)) {\n    for (const row of feedRows) {\n        const t = row && Date.parse(row.start);\n        const v = row && row.price ? Number(row.price.value) : NaN;\n        if (Number.isFinite(t) && Number.isFinite(v) && Date.parse(row.end) - t === P) feedStore[String(t)] = v;\n    }\n}\nfor (const k of Object.keys(feedStore)) if (Number(k) < Date.now() - 3 * 86400000) delete feedStore[k];\nflow.set('cheapestHourDessFeedIn', feedStore);\nconst candidates = [];\nfor (const row of rows) {\n    if (!row || !row.start || !row.price || row.price.value === undefined || row.price.value === null) continue;\n    const dt = new Date(row.start);\n    if (Number.isNaN(dt.getTime())) continue;\n    if (localYmd(dt) !== msg.priceDate) continue;   // response also contains the previous day\n    const price = Number(row.price.value);\n    if (!Number.isFinite(price) || Date.parse(row.end) - dt.getTime() !== P) continue;\n    candidates.push({ start: row.start, end: row.end, price: price, hour: localHour(dt) });\n}\nif (!candidates.length) {\n    node.warn('No EnergyZero prices found for ' + msg.priceDate + '. Keeping the cached plan; will retry at the next hourly run.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no prices for ' + msg.priceDate });\n    return msg;\n}\n// Cheapest block of chargeHours worth of consecutive periods (lowest average\n// price, ties go to the earliest). With 15-minute prices the block can start\n// at any quarter and chargeHours can be a fraction (rounded to whole periods).\nconst chargeHours = Number(cfg.chargeHours) > 0 ? Number(cfg.chargeHours) : 3;\nconst n = Math.max(1, Math.round(chargeHours * 60 / PMIN));\nconst hours = n * PMIN / 60;\ncandidates.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));\nlet best = null;\nfor (let i = 0; i + n <= candidates.length; i++) {\n    const block = candidates.slice(i, i + n);\n    let contiguous = true;\n    for (let k = 1; k < block.length; k++) {\n        if (Date.parse(block[k].start) - Date.parse(block[k - 1].start) !== P) contiguous = false;\n    }\n    if (!contiguous) continue;\n    const avg = block.reduce((s, c) => s + c.price, 0) / block.length;\n    if (!best || avg < best.price - 1e-12) {\n        const last = block[block.length - 1];\n        const endMs = Date.parse(last.start) + P;\n        best = { hour: block[0].hour, goalHour: localHour(new Date(endMs)), hours: hours, interval: PMIN, price: avg,\n                 start: block[0].start, end: last.end,\n                 label: hmFmt.format(new Date(block[0].start)), endLabel: hmFmt.format(new Date(endMs)) };\n    }\n}\nif (!best) {\n    node.warn('No ' + hours + ' consecutive hours of ' + PMIN + '-minute prices for ' + msg.priceDate + '. Keeping the cached plan.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no ' + hours + 'h window for ' + msg.priceDate });\n    return msg;\n}\nmsg.found = Object.assign({ date: msg.priceDate }, best);\nnode.status({ fill: 'green', shape: 'dot', text: msg.priceDate + ' ' + best.label + '-' + best.endLabel + ' avg ' + best.price.toFixed(4) });\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -295,8 +295,8 @@
   {
     "id": "c1ff51df919849e3",
     "type": "comment",
-    "name": "Rules",
-    "info": "One decision per price period (hour or quarter), from now until the last known price:\n- charge: inside the cheapest charge window -> TargetSoc = targetSoc, Strategy 2: charge from grid at up to tb_max.\n- self-consume: price > charge price / roundTripEfficiency + b_cycle_cost -> Strategy 1 + no battery->grid: battery follows live consumption. TargetSoc = minSoc (ignored by the GX, only for the plan graph).\n- hold: otherwise -> TargetSoc 100, Strategy 2 + no grid->battery: battery does not discharge, grid covers loads, solar may charge. The 100% is required: a lower target would make the GX discharge towards it.\nCharge price = average price of the last charge window (before the first one: the upcoming window).\nConsecutive periods with the same settings are merged into one GX slot (so 48 slots cover the whole horizon, also with 15-minute prices).",
+    "name": "Planner",
+    "info": "Optimizer planner (planner: 'optimizer'): plans charge / self-consume / hold per period by dynamic programming over the battery SOC, minimising import cost - feed-in revenue + b_cycle_cost, using the solar forecast (group 8), the learned consumption (group 9) and the battery SoC from the GX. Charge runs get TargetSoc = the planned SOC at their end. Replanned every hour from the real SoC.\nIf there is no SoC yet, or planner is 'rules', the message goes on to the Rules planner:\nOne decision per price period (hour or quarter), from now until the last known price:\n- charge: inside the cheapest charge window -> TargetSoc = targetSoc, Strategy 2: charge from grid at up to tb_max.\n- self-consume: price > charge price / roundTripEfficiency + b_cycle_cost -> Strategy 1 + no battery->grid: battery follows live consumption. TargetSoc = minSoc (ignored by the GX, only for the plan graph).\n- hold: otherwise -> TargetSoc 100, Strategy 2 + no grid->battery: battery does not discharge, grid covers loads, solar may charge. The 100% is required: a lower target would make the GX discharge towards it.\nCharge price = average price of the last charge window (before the first one: the upcoming window).\nConsecutive periods with the same settings are merged into one GX slot (so 48 slots cover the whole horizon, also with 15-minute prices).",
     "x": 170,
     "y": 830,
     "wires": [],
@@ -307,7 +307,7 @@
     "id": "5e76815cd26147e7",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "4 \u2014 Rules planner",
+    "name": "4 — Planner (optimizer, rules as fallback)",
     "style": {
       "label": true
     },
@@ -316,11 +316,13 @@
       "0aa04a518fc647ac",
       "4b9d2c7e1f3a5d80",
       "7e2b9c4d1a6f3e58",
-      "3f8a1c6e9b2d4a70"
+      "3f8a1c6e9b2d4a70",
+      "b7c1e9a4d2f86035",
+      "c3a9e7f1b5d24068"
     ],
     "x": 48,
     "y": 770,
-    "w": 574,
+    "w": 834,
     "h": 220
   },
   {
@@ -427,7 +429,7 @@
     "id": "d127c683f880458a",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "5 \u2014 Write schedule to GX",
+    "name": "5 — Write schedule to GX",
     "style": {
       "label": true
     },
@@ -567,7 +569,7 @@
     "id": "64d17ad314cb4e7c",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "6 \u2014 DESS mode (one-time)",
+    "name": "6 — DESS mode (one-time)",
     "style": {
       "label": true
     },
@@ -617,7 +619,7 @@
     "id": "e66c8d98dcfe4ef1",
     "type": "function",
     "name": "Load cached cheapest hour",
-    "func": "const TZ = 'Europe/Amsterdam';\nconst ymdFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });\nconst hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });\nfunction localParts(d) {\n    return Object.fromEntries(ymdFmt.formatToParts(d).filter(x => x.type !== 'literal').map(x => [x.type, x.value]));\n}\nfunction localYmd(d) {\n    const p = localParts(d);\n    return p.year + '-' + p.month + '-' + p.day;\n}\n// Calendar-day arithmetic on the local date (DST-safe, unlike now + 24h).\nfunction localYmdPlusDays(d, days) {\n    const p = localParts(d);\n    const t = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + days));\n    return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');\n}\nfunction localHour(d) {\n    return parseInt(hourFmt.format(d), 10);\n}\n// Drop targets whose hour has ended; return { targets, active } where active is the earliest remaining.\n// Ended windows are kept for 48 h: the rules planner uses their price as\n// \"what the energy in the battery cost\".\nfunction activeTarget(targets, nowMs) {\n    const kept = {};\n    let active = null;\n    for (const [date, t] of Object.entries(targets || {})) {\n        if (!t || !Number.isInteger(t.hour) || !t.end) continue;\n        const end = Date.parse(t.end);\n        if (end <= nowMs - 48 * 3600 * 1000) continue;\n        kept[date] = t;\n        if (end > nowMs && (!active || Date.parse(t.start) < Date.parse(active.start))) active = t;\n    }\n    return { targets: kept, active };\n}\n\nconst cfg = flow.get('cheapestHourDessConfig');\nif (!cfg) {\n    node.status({ fill: 'red', shape: 'ring', text: 'no config' });\n    node.error('No configuration loaded. Deploy the flow.');\n    return [null, null];\n}\nconst now = new Date();\nconst nowMs = now.getTime();\nconst tomorrow = localYmdPlusDays(now, 1);\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;   // minutes per price period\n// priceInterval changed: the cached prices and upcoming charge windows are for the\n// other interval, so drop them and fetch again (today now, tomorrow from refreshFromHour).\n// Ended windows stay: their price is still what the energy in the battery cost.\nconst cachedPrices = flow.get('cheapestHourDessPrices') || {};\nif (Object.keys(cachedPrices).length && (flow.get('cheapestHourDessPriceInterval') || 60) !== PMIN) {\n    const ended = {};\n    for (const [date, t] of Object.entries(flow.get('cheapestHourDessTargets') || {})) {\n        if (t && t.end && Date.parse(t.end) <= nowMs) ended[date] = t;\n    }\n    flow.set('cheapestHourDessPrices', {});\n    flow.set('cheapestHourDessTargets', ended);\n    flow.set('cheapestHourDessLastFetch', 0);\n    node.warn('priceInterval changed to ' + PMIN + ' minutes: cached prices and upcoming charge windows cleared, fetching again.');\n}\nconst { targets, active } = activeTarget(flow.get('cheapestHourDessTargets'), nowMs);\nflow.set('cheapestHourDessTargets', targets);\n\nconst force = msg.topic === 'refresh';\nconst refreshFrom = Number.isInteger(cfg.refreshFromHour) ? cfg.refreshFromHour : 15;\nconst lastFetch = flow.get('cheapestHourDessLastFetch') || 0;\nconst throttleOk = nowMs - lastFetch >= 30 * 60 * 1000;   // at most every 30 min (in practice each hourly run) if EnergyZero is late\nconst prices = flow.get('cheapestHourDessPrices') || {};\nconst missingNow = prices[String(Math.floor(nowMs / (PMIN * 60000)) * PMIN * 60000)] === undefined;\nlet priceDate = null;\nif (force || (!targets[tomorrow] && localHour(now) >= refreshFrom && throttleOk)) priceDate = tomorrow;\nelse if (missingNow && throttleOk) priceDate = localYmdPlusDays(now, 0);   // e.g. first run after a restart\n\nmsg.config = cfg;\nif (priceDate) {\n    msg.priceDate = priceDate;\n    flow.set('cheapestHourDessLastFetch', nowMs);\n    node.status({ fill: 'blue', shape: 'ring', text: 'refreshing prices for ' + priceDate });\n    return [null, msg];\n}\nconst hh = h => String(h).padStart(2, '0') + ':00';\nconst span = t => (t.label || hh(t.hour)) + '-' + (t.endLabel || hh(Number.isInteger(t.goalHour) ? t.goalHour : t.hour + 1));\nnode.status(active\n    ? { fill: 'green', shape: 'dot', text: 'next charge ' + active.date + ' ' + span(active) }\n    : { fill: 'grey', shape: 'dot', text: 'no charge window pending' });\nreturn [msg, null];",
+    "func": "const TZ = 'Europe/Amsterdam';\nconst ymdFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });\nconst hourFmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' });\nfunction localParts(d) {\n    return Object.fromEntries(ymdFmt.formatToParts(d).filter(x => x.type !== 'literal').map(x => [x.type, x.value]));\n}\nfunction localYmd(d) {\n    const p = localParts(d);\n    return p.year + '-' + p.month + '-' + p.day;\n}\n// Calendar-day arithmetic on the local date (DST-safe, unlike now + 24h).\nfunction localYmdPlusDays(d, days) {\n    const p = localParts(d);\n    const t = new Date(Date.UTC(+p.year, +p.month - 1, +p.day + days));\n    return t.getUTCFullYear() + '-' + String(t.getUTCMonth() + 1).padStart(2, '0') + '-' + String(t.getUTCDate()).padStart(2, '0');\n}\nfunction localHour(d) {\n    return parseInt(hourFmt.format(d), 10);\n}\n// Drop targets whose hour has ended; return { targets, active } where active is the earliest remaining.\n// Ended windows are kept for 48 h: the rules planner uses their price as\n// \"what the energy in the battery cost\".\nfunction activeTarget(targets, nowMs) {\n    const kept = {};\n    let active = null;\n    for (const [date, t] of Object.entries(targets || {})) {\n        if (!t || !Number.isInteger(t.hour) || !t.end) continue;\n        const end = Date.parse(t.end);\n        if (end <= nowMs - 48 * 3600 * 1000) continue;\n        kept[date] = t;\n        if (end > nowMs && (!active || Date.parse(t.start) < Date.parse(active.start))) active = t;\n    }\n    return { targets: kept, active };\n}\n\nconst cfg = flow.get('cheapestHourDessConfig');\nif (!cfg) {\n    node.status({ fill: 'red', shape: 'ring', text: 'no config' });\n    node.error('No configuration loaded. Deploy the flow.');\n    return [null, null];\n}\nconst now = new Date();\nconst nowMs = now.getTime();\nconst tomorrow = localYmdPlusDays(now, 1);\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;   // minutes per price period\n// priceInterval changed: the cached prices and upcoming charge windows are for the\n// other interval, so drop them and fetch again (today now, tomorrow from refreshFromHour).\n// Ended windows stay: their price is still what the energy in the battery cost.\nconst cachedPrices = flow.get('cheapestHourDessPrices') || {};\nif (Object.keys(cachedPrices).length && (flow.get('cheapestHourDessPriceInterval') || 60) !== PMIN) {\n    const ended = {};\n    for (const [date, t] of Object.entries(flow.get('cheapestHourDessTargets') || {})) {\n        if (t && t.end && Date.parse(t.end) <= nowMs) ended[date] = t;\n    }\n    flow.set('cheapestHourDessPrices', {});\n    flow.set('cheapestHourDessFeedIn', {});\n    flow.set('cheapestHourDessTargets', ended);\n    flow.set('cheapestHourDessLastFetch', 0);\n    node.warn('priceInterval changed to ' + PMIN + ' minutes: cached prices and upcoming charge windows cleared, fetching again.');\n}\nconst { targets, active } = activeTarget(flow.get('cheapestHourDessTargets'), nowMs);\nflow.set('cheapestHourDessTargets', targets);\n\nconst force = msg.topic === 'refresh';\nconst refreshFrom = Number.isInteger(cfg.refreshFromHour) ? cfg.refreshFromHour : 15;\nconst lastFetch = flow.get('cheapestHourDessLastFetch') || 0;\nconst throttleOk = nowMs - lastFetch >= 30 * 60 * 1000;   // at most every 30 min (in practice each hourly run) if EnergyZero is late\nconst prices = flow.get('cheapestHourDessPrices') || {};\nconst nowKey = String(Math.floor(nowMs / (PMIN * 60000)) * PMIN * 60000);\nconst missingNow = prices[nowKey] === undefined\n    || (cfg.planner !== 'rules' && (flow.get('cheapestHourDessFeedIn') || {})[nowKey] === undefined);   // e.g. cached before feed-in prices were stored\nlet priceDate = null;\nif (force || (!targets[tomorrow] && localHour(now) >= refreshFrom && throttleOk)) priceDate = tomorrow;\nelse if (missingNow && throttleOk) priceDate = localYmdPlusDays(now, 0);   // e.g. first run after a restart\n\nmsg.config = cfg;\nif (priceDate) {\n    msg.priceDate = priceDate;\n    flow.set('cheapestHourDessLastFetch', nowMs);\n    node.status({ fill: 'blue', shape: 'ring', text: 'refreshing prices for ' + priceDate });\n    return [null, msg];\n}\nconst hh = h => String(h).padStart(2, '0') + ':00';\nconst span = t => (t.label || hh(t.hour)) + '-' + (t.endLabel || hh(Number.isInteger(t.goalHour) ? t.goalHour : t.hour + 1));\nnode.status(active\n    ? { fill: 'green', shape: 'dot', text: 'next charge ' + active.date + ' ' + span(active) }\n    : { fill: 'grey', shape: 'dot', text: 'no charge window pending' });\nreturn [msg, null];",
     "outputs": 2,
     "timeout": 0,
     "noerr": 0,
@@ -715,7 +717,7 @@
     "y": 890,
     "wires": [
       [
-        "7e2b9c4d1a6f3e58"
+        "b7c1e9a4d2f86035"
       ]
     ],
     "g": "5e76815cd26147e7",
@@ -744,7 +746,7 @@
     "links": [
       "d6a1e8b3c4f29071"
     ],
-    "x": 405,
+    "x": 775,
     "y": 890,
     "mode": "link",
     "wires": []
@@ -772,15 +774,15 @@
     "z": "1bff9db5d5d24e43",
     "g": "5e76815cd26147e7",
     "name": "Rules planner",
-    "func": "// Rule-based plan per price period (1 hour, or 15 minutes with priceInterval: 15),\n// from now until the last known price:\n//   charge  - inside a charge window: TargetSoc = targetSoc, Strategy 2 (PROBATTERY)\n//             -> GX charges from grid at up to BatteryChargeLimit (tb_max)\n//   self    - price > charge price / roundTripEfficiency + b_cycle_cost:\n//             Strategy 1 (SELFCONSUME) + Restriction 1 (no battery -> grid); TargetSoc = minSoc\n//             (the GX ignores the target in self-consume; it only shapes the plan graph)\n//             -> battery follows live consumption, never exports\n//   hold    - otherwise: TargetSoc 100, Strategy 2 + Restriction 2 (no grid -> battery)\n//             -> battery does not discharge (grid covers loads), solar surplus may still charge it\n// \"Charge price\" = average price of the most recent charge window that has ended\n// (the energy now in the battery); before the first one, the upcoming window.\n//\n// Consecutive periods with the same settings are merged into one GX slot. That keeps\n// the plan within the GX's slots (48 x 15 min would only cover 12 hours), and makes a\n// charge window a single slot, so the GX spreads the charge over the whole window.\nconst cfg = msg.config || flow.get('cheapestHourDessConfig') || {};\nconst prices = flow.get('cheapestHourDessPrices') || {};\nconst targets = flow.get('cheapestHourDessTargets') || {};\nconst SLOTS = Number.isInteger(cfg.scheduleSlots) && cfg.scheduleSlots > 0 ? cfg.scheduleSlots : 48;\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;   // minutes per price period\nconst P = PMIN * 60000;\nconst eff = Number(cfg.roundTripEfficiency) > 0 && Number(cfg.roundTripEfficiency) <= 1 ? Number(cfg.roundTripEfficiency) : 1;\nconst cycle = Number.isFinite(Number(cfg.b_cycle_cost)) ? Number(cfg.b_cycle_cost) : 0;\nconst goal = Number(cfg.targetSoc) > 0 ? Number(cfg.targetSoc) : 100;\nconst feedIn = cfg.feed_in_possible === false ? 0 : 1;\nconst minSoc = Number(cfg.minSoc) > 0 && Number(cfg.minSoc) < 100 ? Number(cfg.minSoc) : 10;\n\nconst windows = Object.values(targets)\n    .filter(t => t && t.start && t.end && Number.isFinite(Number(t.price)))\n    .map(t => ({ start: Date.parse(t.start), end: Date.parse(t.end), price: Number(t.price), date: t.date }))\n    .sort((a, b) => a.start - b.start);\n\nconst fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst label = t => fmt.format(new Date(t)).replace(', ', ' ');\nconst hrs = n => String(+(n * PMIN / 60).toFixed(2)) + 'h';\n\n// 1. Mode per price period.\nconst t0 = Math.floor(Date.now() / P) * P;\nconst MAX_PERIODS = 3 * 24 * 60 / PMIN;            // safety cap; prices normally end within 2 days\nconst periods = [];\nfor (let i = 0; i < MAX_PERIODS; i++) {\n    const t = t0 + i * P;\n    const price = prices[String(t)];\n    if (price === undefined) break;                 // end of known prices\n    const win = windows.find(w => w.start <= t && t < w.end);\n    let mode, strategy, targetSoc, restrictions, threshold = null;\n    if (win) {\n        mode = 'charge'; strategy = 2; targetSoc = goal; restrictions = 0;\n    } else {\n        const past = windows.filter(w => w.end <= t).pop();\n        const ref = past || windows.find(w => w.start > t);\n        threshold = ref ? ref.price / eff + cycle : null;\n        if (threshold === null || price > threshold + 1e-6) {   // 1e-6: ignore floating-point noise; equal price = hold\n            mode = 'self'; strategy = 1; targetSoc = minSoc; restrictions = 1;\n        } else {\n            mode = 'hold'; strategy = 2; targetSoc = 100; restrictions = 2;\n        }\n    }\n    periods.push({ start: t, mode: mode, price: price, threshold: threshold, targetSoc: targetSoc, strategy: strategy, restrictions: restrictions });\n}\nif (!periods.length) {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no price for the current period yet' });\n    node.warn('Rules planner: no price for the current period yet; waiting for the next price refresh.');\n    return null;\n}\n\n// 2. Merge runs of equal periods into GX slots; stop when the slots are used up.\nconst slots = [];\nlet used = 0;                                       // periods covered by the slots\nfor (const p of periods) {\n    const last = slots[slots.length - 1];\n    if (last && last.mode === p.mode && last.TargetSoc === p.targetSoc && last.Strategy === p.strategy\n        && last.Restrictions === p.restrictions && (last.Start + last.Duration) * 1000 === p.start) {\n        last.Duration += P / 1000;\n    } else {\n        if (slots.length === SLOTS) break;\n        slots.push({ mode: p.mode, Start: p.start / 1000, Duration: P / 1000, TargetSoc: p.targetSoc, AllowGridFeedIn: feedIn, Restrictions: p.restrictions, Strategy: p.strategy });\n    }\n    used++;\n}\nconst planned = periods.slice(0, used);\n\nconst counts = { charge: 0, self: 0, hold: 0 };\nconst plan = planned.map(p => {\n    counts[p.mode]++;\n    return label(p.start) + '  ' + p.mode.padEnd(6) + ' ' + p.price.toFixed(4) + (p.threshold !== null ? ' (threshold ' + p.threshold.toFixed(4) + ')' : '');\n});\nflow.set('cheapestHourDessPlan', { plannedAt: Date.now(), interval: PMIN, slotCount: slots.length, periods: planned });\nmsg.slots = slots;\nmsg.payload = plan;            // shown by the \"Rules plan\" debug node\nmsg.topic = 'rules plan';\nnode.status({ fill: 'green', shape: 'dot', text: 'now ' + planned[0].mode + ' / ' + hrs(counts.charge) + ' charge, ' + hrs(counts.self) + ' self-consume, ' + hrs(counts.hold) + ' hold in ' + slots.length + ' slots' });\nreturn msg;\n",
+    "func": "// Used when planner is 'rules', or as fallback when the optimizer cannot plan (msg.fallback).\n// Rule-based plan per price period (1 hour, or 15 minutes with priceInterval: 15),\n// from now until the last known price:\n//   charge  - inside a charge window: TargetSoc = targetSoc, Strategy 2 (PROBATTERY)\n//             -> GX charges from grid at up to BatteryChargeLimit (tb_max)\n//   self    - price > charge price / roundTripEfficiency + b_cycle_cost:\n//             Strategy 1 (SELFCONSUME) + Restriction 1 (no battery -> grid); TargetSoc = minSoc\n//             (the GX ignores the target in self-consume; it only shapes the plan graph)\n//             -> battery follows live consumption, never exports\n//   hold    - otherwise: TargetSoc 100, Strategy 2 + Restriction 2 (no grid -> battery)\n//             -> battery does not discharge (grid covers loads), solar surplus may still charge it\n// \"Charge price\" = average price of the most recent charge window that has ended\n// (the energy now in the battery); before the first one, the upcoming window.\n//\n// Consecutive periods with the same settings are merged into one GX slot. That keeps\n// the plan within the GX's slots (48 x 15 min would only cover 12 hours), and makes a\n// charge window a single slot, so the GX spreads the charge over the whole window.\nconst cfg = msg.config || flow.get('cheapestHourDessConfig') || {};\nconst prices = flow.get('cheapestHourDessPrices') || {};\nconst targets = flow.get('cheapestHourDessTargets') || {};\nconst SLOTS = Number.isInteger(cfg.scheduleSlots) && cfg.scheduleSlots > 0 ? cfg.scheduleSlots : 48;\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;   // minutes per price period\nconst P = PMIN * 60000;\nconst eff = Number(cfg.roundTripEfficiency) > 0 && Number(cfg.roundTripEfficiency) <= 1 ? Number(cfg.roundTripEfficiency) : 1;\nconst cycle = Number.isFinite(Number(cfg.b_cycle_cost)) ? Number(cfg.b_cycle_cost) : 0;\nconst goal = Number(cfg.targetSoc) > 0 ? Number(cfg.targetSoc) : 100;\nconst feedIn = cfg.feed_in_possible === false ? 0 : 1;\nconst minSoc = Number(cfg.minSoc) > 0 && Number(cfg.minSoc) < 100 ? Number(cfg.minSoc) : 10;\n\nconst windows = Object.values(targets)\n    .filter(t => t && t.start && t.end && Number.isFinite(Number(t.price)))\n    .map(t => ({ start: Date.parse(t.start), end: Date.parse(t.end), price: Number(t.price), date: t.date }))\n    .sort((a, b) => a.start - b.start);\n\nconst fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Amsterdam', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst label = t => fmt.format(new Date(t)).replace(', ', ' ');\nconst hrs = n => String(+(n * PMIN / 60).toFixed(2)) + 'h';\n\n// 1. Mode per price period.\nconst t0 = Math.floor(Date.now() / P) * P;\nconst MAX_PERIODS = 3 * 24 * 60 / PMIN;            // safety cap; prices normally end within 2 days\nconst periods = [];\nfor (let i = 0; i < MAX_PERIODS; i++) {\n    const t = t0 + i * P;\n    const price = prices[String(t)];\n    if (price === undefined) break;                 // end of known prices\n    const win = windows.find(w => w.start <= t && t < w.end);\n    let mode, strategy, targetSoc, restrictions, threshold = null;\n    if (win) {\n        mode = 'charge'; strategy = 2; targetSoc = goal; restrictions = 0;\n    } else {\n        const past = windows.filter(w => w.end <= t).pop();\n        const ref = past || windows.find(w => w.start > t);\n        threshold = ref ? ref.price / eff + cycle : null;\n        if (threshold === null || price > threshold + 1e-6) {   // 1e-6: ignore floating-point noise; equal price = hold\n            mode = 'self'; strategy = 1; targetSoc = minSoc; restrictions = 1;\n        } else {\n            mode = 'hold'; strategy = 2; targetSoc = 100; restrictions = 2;\n        }\n    }\n    periods.push({ start: t, mode: mode, price: price, threshold: threshold, targetSoc: targetSoc, strategy: strategy, restrictions: restrictions });\n}\nif (!periods.length) {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'no price for the current period yet' });\n    node.warn('Rules planner: no price for the current period yet; waiting for the next price refresh.');\n    return null;\n}\n\n// 2. Merge runs of equal periods into GX slots; stop when the slots are used up.\nconst slots = [];\nlet used = 0;                                       // periods covered by the slots\nfor (const p of periods) {\n    const last = slots[slots.length - 1];\n    if (last && last.mode === p.mode && last.TargetSoc === p.targetSoc && last.Strategy === p.strategy\n        && last.Restrictions === p.restrictions && (last.Start + last.Duration) * 1000 === p.start) {\n        last.Duration += P / 1000;\n    } else {\n        if (slots.length === SLOTS) break;\n        slots.push({ mode: p.mode, Start: p.start / 1000, Duration: P / 1000, TargetSoc: p.targetSoc, AllowGridFeedIn: feedIn, Restrictions: p.restrictions, Strategy: p.strategy });\n    }\n    used++;\n}\nconst planned = periods.slice(0, used);\n\nconst counts = { charge: 0, self: 0, hold: 0 };\nconst plan = planned.map(p => {\n    counts[p.mode]++;\n    return label(p.start) + '  ' + p.mode.padEnd(6) + ' ' + p.price.toFixed(4) + (p.threshold !== null ? ' (threshold ' + p.threshold.toFixed(4) + ')' : '');\n});\nflow.set('cheapestHourDessPlan', { plannedAt: Date.now(), planner: 'rules', fallback: msg.fallback || null, interval: PMIN, slotCount: slots.length, periods: planned });\nmsg.slots = slots;\nmsg.payload = plan;            // shown by the \"Rules plan\" debug node\nmsg.topic = 'rules plan';\nnode.status({ fill: 'green', shape: 'dot', text: 'now ' + planned[0].mode + ' / ' + hrs(counts.charge) + ' charge, ' + hrs(counts.self) + ' self-consume, ' + hrs(counts.hold) + ' hold in ' + slots.length + ' slots' });\nreturn msg;\n",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 250,
-    "y": 890,
+    "x": 480,
+    "y": 950,
     "wires": [
       [
         "4b9d2c7e1f3a5d80",
@@ -802,7 +804,7 @@
     "targetType": "msg",
     "statusVal": "",
     "statusType": "auto",
-    "x": 490,
+    "x": 740,
     "y": 950,
     "wires": []
   },
@@ -810,7 +812,7 @@
     "id": "a7d3e9f1c2b84d60",
     "type": "group",
     "z": "1bff9db5d5d24e43",
-    "name": "7 \u2014 Schedule viewer (http://<gx>:<port>/dess)",
+    "name": "7 — Schedule viewer (http://<gx>:<port>/dess)",
     "style": {
       "label": true
     },
@@ -862,7 +864,7 @@
     "z": "1bff9db5d5d24e43",
     "g": "a7d3e9f1c2b84d60",
     "name": "Render schedule page",
-    "func": "// GET /dess        -> HTML page with the current plan (chart + table)\n// GET /dess?format=json -> the same data as JSON\n// GET /dess?format=ha   -> compact JSON for Home Assistant (see README)\n// Reads what the Rules planner stored in flow context (cheapestHourDessPlan);\n// nothing is written to the GX from here.\nconst cfg = flow.get('cheapestHourDessConfig') || {};\nconst stored = flow.get('cheapestHourDessPlan');\nconst targets = flow.get('cheapestHourDessTargets') || {};\nconst TZ = 'Europe/Amsterdam';\nconst H = 3600000;\nconst PMIN = stored && stored.interval === 15 ? 15 : 60;   // minutes per planned period\nconst P = PMIN * 60000;\nconst hrs = n => String(+(n * PMIN / 60).toFixed(2)) + ' h';\nconst nowMs = Date.now();\nconst soc = flow.get('cheapestHourDessSoc');   // { value, at } from the \"Battery SoC\" node\n\n// Only periods (hours or quarters) that have not ended yet (the plan is refreshed every hour).\nconst list = stored && (stored.periods || stored.hours);\nconst hours = Array.isArray(list) ? list.filter(h => h.start + P > nowMs) : [];\nconst windows = Object.values(targets)\n    .filter(t => t && t.start && t.end)\n    .map(t => ({ date: t.date, start: t.start, end: t.end, price: t.price, hours: t.hours }))\n    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));\n\nif (msg.req && msg.req.query && msg.req.query.format === 'json') {\n    msg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\n    msg.payload = { plannedAt: stored ? stored.plannedAt : null, now: nowMs, soc: soc || null, config: cfg, interval: PMIN,\n        slotCount: stored ? stored.slotCount : null, chargeWindows: windows, periods: hours };\n    return msg;\n}\n\n// GET /dess?format=ha -> compact JSON for a Home Assistant REST sensor (apexcharts-card).\n// periods: [startMs, price, threshold|null, mode] per hour or quarter, small enough for HA attributes.\nif (msg.req && msg.req.query && msg.req.query.format === 'ha') {\n    const r4 = v => (v === null || v === undefined) ? null : Math.round(v * 10000) / 10000;\n    const cur = hours.find(h => h.start <= nowMs && nowMs < h.start + P) || null;\n    const next = windows.find(w => Date.parse(w.end) > nowMs);\n    msg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\n    msg.payload = {\n        mode: cur ? cur.mode : 'unknown',\n        price: cur ? r4(cur.price) : null,\n        threshold: cur ? r4(cur.threshold) : null,\n        soc: soc && soc.value !== null && soc.value !== undefined ? Number(soc.value) : null,\n        next_charge_start: next ? next.start : null,\n        next_charge_end: next ? next.end : null,\n        next_charge_price: next ? r4(next.price) : null,\n        planned_at: stored ? new Date(stored.plannedAt).toISOString() : null,\n        interval: PMIN,\n        // whole hours from the start of the current hour to the end of the plan (apexcharts-card graph_span)\n        horizon_hours: hours.length ? Math.max(1, Math.ceil((hours[hours.length - 1].start + P - Math.floor(nowMs / H) * H) / H)) : 1,\n        periods: hours.map(h => [h.start, r4(h.price), r4(h.threshold), h.mode])\n    };\n    return msg;\n}\n\nconst esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst fmtHour = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst fmtDay = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short' });\nconst fmtFull = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst eur = v => (v === null || v === undefined) ? '\u2013' : '\u20ac' + Number(v).toFixed(4);\nconst MODES = {\n    charge: { label: 'Charge', desc: 'charge from grid to ' + (cfg.targetSoc || 100) + '%' },\n    self:   { label: 'Self-consume', desc: 'battery covers the load, no export' },\n    hold:   { label: 'Hold', desc: 'no discharge, grid covers the load' }\n};\n\n// ---------- chart (server-side SVG) ----------\nlet chart = '<p class=\"empty\">No plan yet. Press <b>Run now (test)</b> in the flow, or wait for the next hourly run.</p>';\nif (hours.length) {\n    const W = 960, HGT = 300, padL = 56, padR = 12, padT = 16, padB = 44;\n    const plotW = W - padL - padR, plotH = HGT - padT - padB;\n    const vals = hours.map(h => h.price).concat(hours.filter(h => h.threshold !== null).map(h => h.threshold));\n    let lo = Math.min(0, ...vals), hi = Math.max(...vals);\n    // \"nice\" axis steps\n    const rawStep = (hi - lo) / 4 || 0.05;\n    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));\n    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= rawStep);\n    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;\n    if (hi === lo) hi = lo + step;\n    const y = v => padT + plotH - (v - lo) / (hi - lo) * plotH;\n    const colW = plotW / hours.length;\n    const barW = Math.max(1, colW - (colW > 6 ? 2 : 1));   // 2px surface gap between bars (1px when narrow)\n    const r = Math.min(4, barW / 2);\n    const x0 = i => padL + i * colW + (colW - barW) / 2;\n    const parts = [];\n\n    // grid + y labels\n    for (let v = lo; v <= hi + step / 2; v += step) {\n        const yy = y(v).toFixed(1);\n        parts.push('<line class=\"grid\" x1=\"' + padL + '\" x2=\"' + (W - padR) + '\" y1=\"' + yy + '\" y2=\"' + yy + '\"/>');\n        parts.push('<text class=\"axis\" x=\"' + (padL - 8) + '\" y=\"' + yy + '\" dy=\"0.32em\" text-anchor=\"end\">' + v.toFixed(2) + '</text>');\n    }\n    // midnight separators + x labels every 3 hours (on the hour)\n    hours.forEach((h, i) => {\n        const hh = fmtHour.format(new Date(h.start));\n        const cx = padL + i * colW;\n        if (hh === '00:00' && i > 0) {\n            parts.push('<line class=\"day\" x1=\"' + cx.toFixed(1) + '\" x2=\"' + cx.toFixed(1) + '\" y1=\"' + padT + '\" y2=\"' + (padT + plotH) + '\"/>');\n            parts.push('<text class=\"axis day-label\" x=\"' + (cx + 4).toFixed(1) + '\" y=\"' + (padT + 10) + '\">' + esc(fmtDay.format(new Date(h.start))) + '</text>');\n        }\n        if (hh.slice(3) === '00' && Number(hh.slice(0, 2)) % 3 === 0) {\n            parts.push('<text class=\"axis\" x=\"' + (cx + colW / 2).toFixed(1) + '\" y=\"' + (padT + plotH + 16) + '\" text-anchor=\"middle\">' + hh.slice(0, 2) + '</text>');\n        }\n    });\n    // bars: rounded data end, square at the zero baseline\n    const base = y(0);\n    hours.forEach((h, i) => {\n        const x = x0(i), top = y(h.price);\n        const up = top <= base, len = Math.abs(base - top);\n        const rr = Math.min(r, len);\n        let d;\n        if (len < 0.5) d = 'M' + x + ',' + base + 'h' + barW;\n        else if (up) d = 'M' + x + ',' + base + 'V' + (top + rr) + 'Q' + x + ',' + top + ' ' + (x + rr) + ',' + top\n            + 'H' + (x + barW - rr) + 'Q' + (x + barW) + ',' + top + ' ' + (x + barW) + ',' + (top + rr) + 'V' + base + 'Z';\n        else d = 'M' + x + ',' + base + 'V' + (top - rr) + 'Q' + x + ',' + top + ' ' + (x + rr) + ',' + top\n            + 'H' + (x + barW - rr) + 'Q' + (x + barW) + ',' + top + ' ' + (x + barW) + ',' + (top - rr) + 'V' + base + 'Z';\n        parts.push('<path class=\"bar m-' + h.mode + (i === 0 ? ' now' : '') + '\" d=\"' + d + '\"/>');\n    });\n    parts.push('<line class=\"baseline\" x1=\"' + padL + '\" x2=\"' + (W - padR) + '\" y1=\"' + base.toFixed(1) + '\" y2=\"' + base.toFixed(1) + '\"/>');\n    // threshold as a step line (same unit and axis as the price)\n    let tp = '';\n    hours.forEach((h, i) => {\n        if (h.threshold === null) { tp += ' '; return; }\n        const yy = y(h.threshold).toFixed(1);\n        const xa = (padL + i * colW).toFixed(1), xb = (padL + (i + 1) * colW).toFixed(1);\n        tp += (tp.endsWith(' ') || !tp ? 'M' : 'L') + xa + ',' + yy + 'L' + xb + ',' + yy;\n    });\n    if (tp.trim()) parts.push('<path class=\"threshold\" d=\"' + tp.trim().replace(/ +/g, ' ') + '\"/>');\n    // \"now\" marker\n    const nowX = padL + Math.min(1, Math.max(0, (nowMs - hours[0].start) / P)) * colW;\n    parts.push('<line class=\"nowline\" x1=\"' + nowX.toFixed(1) + '\" x2=\"' + nowX.toFixed(1) + '\" y1=\"' + padT + '\" y2=\"' + (padT + plotH) + '\"/>');\n    parts.push('<text class=\"axis\" x=\"' + nowX.toFixed(1) + '\" y=\"' + (padT + plotH + 32) + '\" text-anchor=\"middle\">now</text>');\n    // hover targets: the full column, larger than the bar\n    hours.forEach((h, i) => {\n        const tip = fmtFull.format(new Date(h.start)) + '|' + MODES[h.mode].label + '|' + eur(h.price)\n            + '|' + (h.threshold === null ? '' : eur(h.threshold)) + '|' + h.targetSoc;\n        parts.push('<rect class=\"hit\" x=\"' + (padL + i * colW).toFixed(1) + '\" y=\"' + padT + '\" width=\"' + colW.toFixed(1) + '\" height=\"' + plotH + '\" data-tip=\"' + esc(tip) + '\"/>');\n    });\n    chart = '<svg viewBox=\"0 0 ' + W + ' ' + HGT + '\" role=\"img\" aria-label=\"Planned battery mode and price per period\">'\n        + parts.join('') + '</svg>';\n}\n\n// ---------- summary + table ----------\nconst cur = hours.find(h => h.start <= nowMs && nowMs < h.start + P) || hours[0];\nconst counts = { charge: 0, self: 0, hold: 0 };\nhours.forEach(h => counts[h.mode]++);\nconst next = windows.find(w => Date.parse(w.end) > nowMs);\nconst tiles = [\n    ['Now', cur ? MODES[cur.mode].label : '\u2013', cur ? MODES[cur.mode].desc : ''],\n    ['Battery SoC', soc && soc.value !== null ? Number(soc.value).toFixed(0) + '%' : '\u2013',\n        !soc ? 'waiting for the GX' : (soc.value === null ? 'unknown since ' : 'last change ') + fmtHour.format(new Date(soc.at))],\n    ['Price now', cur ? eur(cur.price) : '\u2013', cur && cur.threshold !== null ? 'threshold ' + eur(cur.threshold) : ''],\n    ['Next charge window', next ? fmtFull.format(new Date(next.start)) + ' \u2013 ' + fmtHour.format(new Date(next.end)) : 'none yet',\n        next ? 'avg ' + eur(next.price) : 'tomorrow\u2019s prices arrive in the afternoon'],\n    ['Planned', hrs(hours.length), hrs(counts.charge) + ' charge \u00b7 ' + hrs(counts.self) + ' self \u00b7 ' + hrs(counts.hold) + ' hold'\n        + (stored && stored.slotCount ? ' \u00b7 ' + stored.slotCount + ' GX slots' : '')]\n];\nconst rows = hours.map(h => '<tr class=\"' + (h === cur ? 'cur' : '') + '\"><td>' + esc(fmtFull.format(new Date(h.start)))\n    + '</td><td><span class=\"sw m-' + h.mode + '\"></span>' + MODES[h.mode].label\n    + '</td><td class=\"num\">' + eur(h.price) + '</td><td class=\"num\">' + eur(h.threshold)\n    + '</td><td class=\"num\">' + h.targetSoc + '%</td><td class=\"num\">' + h.strategy + '/' + h.restrictions + '</td></tr>').join('');\n\nmsg.headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.payload = `<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta http-equiv=\"refresh\" content=\"300\">\n<title>DESS schedule</title>\n<style>\n.viz-root{color-scheme:light;--surface-1:#fcfcfb;--surface-2:#f3f2ef;--text-primary:#0b0b0b;--text-secondary:#52514e;\n  --grid:#e4e3df;--axis:#8a8984;--s-charge:#2a78d6;--s-self:#eb6834;--s-hold:#1baf7a}\n@media (prefers-color-scheme:dark){.viz-root{color-scheme:dark;--surface-1:#1a1a19;--surface-2:#242422;--text-primary:#f0efec;\n  --text-secondary:#c3c2b7;--grid:#33332f;--axis:#7d7c76;--s-charge:#3987e5;--s-self:#d95926;--s-hold:#199e70}}\nhtml,body{margin:0}\nbody.viz-root{background:var(--surface-1);color:var(--text-primary);font:14px/1.4 system-ui,-apple-system,\"Segoe UI\",sans-serif}\nmain{max-width:1000px;margin:0 auto;padding:20px}\nh1{font-size:20px;margin:0 0 2px}.sub{color:var(--text-secondary);margin:0 0 16px}\n.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}\n.tile{background:var(--surface-2);border-radius:8px;padding:10px 12px}\n.tile .k{color:var(--text-secondary);font-size:12px}.tile .v{font-size:18px;font-weight:600}.tile .d{color:var(--text-secondary);font-size:12px}\n.legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--text-secondary);font-size:13px;margin:4px 0 6px}\n.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}\n.sw.line{height:0;border-top:2px dashed var(--text-secondary);border-radius:0;vertical-align:3px;width:16px}\n.m-charge{fill:var(--s-charge);background:var(--s-charge)}.m-self{fill:var(--s-self);background:var(--s-self)}.m-hold{fill:var(--s-hold);background:var(--s-hold)}\n.chart{position:relative}svg{width:100%;height:auto;display:block}\n.grid{stroke:var(--grid);stroke-width:1}.baseline{stroke:var(--axis);stroke-width:1}\n.day{stroke:var(--axis);stroke-width:1;stroke-dasharray:2 3}\n.axis{fill:var(--text-secondary);font-size:11px}.day-label{font-weight:600}\n.threshold{fill:none;stroke:var(--text-primary);stroke-width:2;stroke-dasharray:5 4;opacity:.7}\n.nowline{stroke:var(--text-primary);stroke-width:1.5}\n.hit{fill:transparent;cursor:crosshair}.hit:hover{fill:var(--text-primary);fill-opacity:.06}\n.tip{position:absolute;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--grid);\n  border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);white-space:nowrap;display:none}\n.tip b{display:block}.tip .muted{color:var(--text-secondary)}\ndetails{margin-top:16px}summary{cursor:pointer;color:var(--text-secondary)}\ntable{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px}\nth,td{padding:4px 8px;border-bottom:1px solid var(--grid);text-align:left}th{color:var(--text-secondary);font-weight:500}\ntd.num,th.num{text-align:right;font-variant-numeric:tabular-nums}tr.cur td{font-weight:600}\n.empty{padding:40px;text-align:center;color:var(--text-secondary)}\nfooter{color:var(--text-secondary);font-size:12px;margin-top:16px}\n</style></head>\n<body class=\"viz-root\"><main>\n<h1>DESS schedule</h1>\n<p class=\"sub\">Planned ${stored ? esc(fmtFull.format(new Date(stored.plannedAt))) : '\u2013'} \u00b7 prices: EnergyZero ${esc(cfg.priceProperty || 'all_in_with_vat')} (EUR/kWh) \u00b7 ${PMIN === 15 ? '15-minute' : 'hourly'} prices \u00b7 charge ${esc(cfg.chargeHours || 3)} h to ${esc(cfg.targetSoc || 100)}%</p>\n<div class=\"tiles\">${tiles.map(t => '<div class=\"tile\"><div class=\"k\">' + esc(t[0]) + '</div><div class=\"v\">' + esc(t[1]) + '</div><div class=\"d\">' + esc(t[2]) + '</div></div>').join('')}</div>\n<div class=\"legend\">\n  <span><span class=\"sw m-charge\"></span>Charge (${hrs(counts.charge)})</span>\n  <span><span class=\"sw m-self\"></span>Self-consume (${hrs(counts.self)})</span>\n  <span><span class=\"sw m-hold\"></span>Hold (${hrs(counts.hold)})</span>\n  <span><span class=\"sw line\"></span>Self-consume threshold</span>\n</div>\n<div class=\"chart\">${chart}<div class=\"tip\" id=\"tip\"></div></div>\n<details${hours.length && hours.length <= 12 ? ' open' : ''}><summary>Table (${hours.length} ${PMIN === 15 ? 'quarters' : 'hours'})</summary>\n<table><thead><tr><th>Start</th><th>Mode</th><th class=\"num\">Price</th><th class=\"num\">Threshold</th><th class=\"num\">Target SOC</th><th class=\"num\">Strategy/Restr.</th></tr></thead>\n<tbody>${rows}</tbody></table></details>\n<footer>Read-only view of the plan in flow context; refreshes every 5 minutes. JSON: <a href=\"?format=json\">?format=json</a></footer>\n</main>\n<script>\n(function(){var tip=document.getElementById('tip'),box=document.querySelector('.chart');if(!box)return;\nbox.addEventListener('mousemove',function(e){var t=e.target;if(!t.dataset||!t.dataset.tip){tip.style.display='none';return;}\nvar p=t.dataset.tip.split('|'),b=box.getBoundingClientRect();\ntip.innerHTML='<b>'+p[0]+'</b>'+p[1]+' \u00b7 target '+p[4]+'%<br>price '+p[2]+(p[3]?'<br><span class=\"muted\">threshold '+p[3]+'</span>':'');\ntip.style.display='block';var x=e.clientX-b.left+12;if(x+tip.offsetWidth>b.width)x=e.clientX-b.left-tip.offsetWidth-12;\ntip.style.left=x+'px';tip.style.top=(e.clientY-b.top+12)+'px';});\nbox.addEventListener('mouseleave',function(){tip.style.display='none';});})();\n</script>\n</body></html>`;\nreturn msg;\n",
+    "func": "// GET /dess        -> HTML page with the current plan (chart + table)\n// GET /dess?format=json -> the same data as JSON\n// GET /dess?format=ha   -> compact JSON for Home Assistant (see README)\n// Reads what the planner (optimizer or rules) stored in flow context (cheapestHourDessPlan);\n// nothing is written to the GX from here.\nconst cfg = flow.get('cheapestHourDessConfig') || {};\nconst stored = flow.get('cheapestHourDessPlan');\nconst targets = flow.get('cheapestHourDessTargets') || {};\nconst TZ = 'Europe/Amsterdam';\nconst H = 3600000;\nconst PMIN = stored && stored.interval === 15 ? 15 : 60;   // minutes per planned period\nconst P = PMIN * 60000;\nconst hrs = n => String(+(n * PMIN / 60).toFixed(2)) + ' h';\nconst nowMs = Date.now();\nconst soc = flow.get('cheapestHourDessSoc');   // { value, at } from the \"Battery SoC\" node\n\n// Only periods (hours or quarters) that have not ended yet (the plan is refreshed every hour).\nconst list = stored && (stored.periods || stored.hours);\nconst hours = Array.isArray(list) ? list.filter(h => h.start + P > nowMs) : [];\nconst windows = Object.values(targets)\n    .filter(t => t && t.start && t.end)\n    .map(t => ({ date: t.date, start: t.start, end: t.end, price: t.price, hours: t.hours }))\n    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));\n// Optimizer plans carry planned SOC, load and solar per period; the next charge is its first charge run.\nconst opt = !!stored && stored.planner === 'optimizer';\nconst runs = [];\nhours.forEach(h => {\n    if (h.mode !== 'charge') return;\n    const last = runs[runs.length - 1];\n    if (last && last.endMs === h.start) { last.endMs += P; last.sum += h.price; last.n++; }\n    else runs.push({ startMs: h.start, endMs: h.start + P, sum: h.price, n: 1, target: h.targetSoc });\n});\nconst next = opt\n    ? (runs.length ? { start: new Date(runs[0].startMs).toISOString(), end: new Date(runs[0].endMs).toISOString(), price: runs[0].sum / runs[0].n, target: runs[0].target } : null)\n    : windows.find(w => Date.parse(w.end) > nowMs);\nconst summary = stored ? { planner: stored.planner || 'rules', fallback: stored.fallback || null, socAtStart: stored.socAtStart, expectedCost: stored.expectedCost,\n    costWithoutBattery: stored.costWithoutBattery, solar: stored.solar, learnedHours: stored.learnedHours, notes: stored.notes } : null;\n\nif (msg.req && msg.req.query && msg.req.query.format === 'json') {\n    msg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\n    msg.payload = { plannedAt: stored ? stored.plannedAt : null, now: nowMs, soc: soc || null, config: cfg, interval: PMIN, plan: summary,\n        slotCount: stored ? stored.slotCount : null, chargeWindows: windows, periods: hours };\n    return msg;\n}\n\n// GET /dess?format=ha -> compact JSON for a Home Assistant REST sensor (apexcharts-card).\n// periods: [startMs, price, threshold|null, mode, planned SOC|null] per hour or quarter, small enough for HA attributes.\nif (msg.req && msg.req.query && msg.req.query.format === 'ha') {\n    const r4 = v => (v === null || v === undefined) ? null : Math.round(v * 10000) / 10000;\n    const cur = hours.find(h => h.start <= nowMs && nowMs < h.start + P) || null;\n    msg.headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };\n    msg.payload = {\n        mode: cur ? cur.mode : 'unknown',\n        planner: summary ? summary.planner : null,\n        price: cur ? r4(cur.price) : null,\n        threshold: cur ? r4(cur.threshold) : null,\n        soc: soc && soc.value !== null && soc.value !== undefined ? Number(soc.value) : null,\n        next_charge_start: next ? next.start : null,\n        next_charge_end: next ? next.end : null,\n        next_charge_price: next ? r4(next.price) : null,\n        next_charge_target: next && next.target !== undefined ? next.target : (next ? cfg.targetSoc || 100 : null),\n        expected_cost: summary && summary.expectedCost !== undefined ? summary.expectedCost : null,\n        planned_at: stored ? new Date(stored.plannedAt).toISOString() : null,\n        interval: PMIN,\n        // whole hours from the start of the current hour to the end of the plan (apexcharts-card graph_span)\n        horizon_hours: hours.length ? Math.max(1, Math.ceil((hours[hours.length - 1].start + P - Math.floor(nowMs / H) * H) / H)) : 1,\n        periods: hours.map(h => [h.start, r4(h.price), r4(h.threshold), h.mode, h.soc === undefined ? null : h.soc])\n    };\n    return msg;\n}\n\nconst esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst fmtHour = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst fmtDay = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short' });\nconst fmtFull = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst eur = v => (v === null || v === undefined) ? '–' : '€' + Number(v).toFixed(4);\nconst MODES = {\n    charge: { label: 'Charge', desc: opt ? 'charge from grid to the planned SOC' : 'charge from grid to ' + (cfg.targetSoc || 100) + '%' },\n    self:   { label: 'Self-consume', desc: 'battery covers the load, no export' },\n    hold:   { label: 'Hold', desc: 'no discharge, grid covers the load' }\n};\n\n// ---------- chart (server-side SVG) ----------\nlet chart = '<p class=\"empty\">No plan yet. Press <b>Run now (test)</b> in the flow, or wait for the next hourly run.</p>';\nif (hours.length) {\n    const W = 960, HGT = 300, padL = 56, padR = opt ? 44 : 12, padT = 16, padB = 44;\n    const plotW = W - padL - padR, plotH = HGT - padT - padB;\n    const vals = hours.map(h => h.price).concat(hours.filter(h => h.threshold !== null).map(h => h.threshold));\n    let lo = Math.min(0, ...vals), hi = Math.max(...vals);\n    // \"nice\" axis steps\n    const rawStep = (hi - lo) / 4 || 0.05;\n    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));\n    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= rawStep);\n    lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;\n    if (hi === lo) hi = lo + step;\n    const y = v => padT + plotH - (v - lo) / (hi - lo) * plotH;\n    const colW = plotW / hours.length;\n    const barW = Math.max(1, colW - (colW > 6 ? 2 : 1));   // 2px surface gap between bars (1px when narrow)\n    const r = Math.min(4, barW / 2);\n    const x0 = i => padL + i * colW + (colW - barW) / 2;\n    const parts = [];\n\n    // grid + y labels\n    for (let v = lo; v <= hi + step / 2; v += step) {\n        const yy = y(v).toFixed(1);\n        parts.push('<line class=\"grid\" x1=\"' + padL + '\" x2=\"' + (W - padR) + '\" y1=\"' + yy + '\" y2=\"' + yy + '\"/>');\n        parts.push('<text class=\"axis\" x=\"' + (padL - 8) + '\" y=\"' + yy + '\" dy=\"0.32em\" text-anchor=\"end\">' + v.toFixed(2) + '</text>');\n    }\n    // midnight separators + x labels every 3 hours (on the hour)\n    hours.forEach((h, i) => {\n        const hh = fmtHour.format(new Date(h.start));\n        const cx = padL + i * colW;\n        if (hh === '00:00' && i > 0) {\n            parts.push('<line class=\"day\" x1=\"' + cx.toFixed(1) + '\" x2=\"' + cx.toFixed(1) + '\" y1=\"' + padT + '\" y2=\"' + (padT + plotH) + '\"/>');\n            parts.push('<text class=\"axis day-label\" x=\"' + (cx + 4).toFixed(1) + '\" y=\"' + (padT + 10) + '\">' + esc(fmtDay.format(new Date(h.start))) + '</text>');\n        }\n        if (hh.slice(3) === '00' && Number(hh.slice(0, 2)) % 3 === 0) {\n            parts.push('<text class=\"axis\" x=\"' + (cx + colW / 2).toFixed(1) + '\" y=\"' + (padT + plotH + 16) + '\" text-anchor=\"middle\">' + hh.slice(0, 2) + '</text>');\n        }\n    });\n    // bars: rounded data end, square at the zero baseline\n    const base = y(0);\n    hours.forEach((h, i) => {\n        const x = x0(i), top = y(h.price);\n        const up = top <= base, len = Math.abs(base - top);\n        const rr = Math.min(r, len);\n        let d;\n        if (len < 0.5) d = 'M' + x + ',' + base + 'h' + barW;\n        else if (up) d = 'M' + x + ',' + base + 'V' + (top + rr) + 'Q' + x + ',' + top + ' ' + (x + rr) + ',' + top\n            + 'H' + (x + barW - rr) + 'Q' + (x + barW) + ',' + top + ' ' + (x + barW) + ',' + (top + rr) + 'V' + base + 'Z';\n        else d = 'M' + x + ',' + base + 'V' + (top - rr) + 'Q' + x + ',' + top + ' ' + (x + rr) + ',' + top\n            + 'H' + (x + barW - rr) + 'Q' + (x + barW) + ',' + top + ' ' + (x + barW) + ',' + (top - rr) + 'V' + base + 'Z';\n        parts.push('<path class=\"bar m-' + h.mode + (i === 0 ? ' now' : '') + '\" d=\"' + d + '\"/>');\n    });\n    parts.push('<line class=\"baseline\" x1=\"' + padL + '\" x2=\"' + (W - padR) + '\" y1=\"' + base.toFixed(1) + '\" y2=\"' + base.toFixed(1) + '\"/>');\n    // threshold as a step line (same unit and axis as the price)\n    let tp = '';\n    hours.forEach((h, i) => {\n        if (h.threshold === null) { tp += ' '; return; }\n        const yy = y(h.threshold).toFixed(1);\n        const xa = (padL + i * colW).toFixed(1), xb = (padL + (i + 1) * colW).toFixed(1);\n        tp += (tp.endsWith(' ') || !tp ? 'M' : 'L') + xa + ',' + yy + 'L' + xb + ',' + yy;\n    });\n    if (tp.trim()) parts.push('<path class=\"threshold\" d=\"' + tp.trim().replace(/ +/g, ' ') + '\"/>');\n    // planned SOC (optimizer): line on its own 0-100% axis on the right, from the SOC now to each period's end\n    if (opt && hours.every(h => Number.isFinite(h.soc))) {\n        const ys = v => padT + plotH - v / 100 * plotH;\n        for (let v = 0; v <= 100; v += 25) {\n            parts.push('<text class=\"axis soc-axis\" x=\"' + (W - padR + 6) + '\" y=\"' + ys(v).toFixed(1) + '\" dy=\"0.32em\">' + v + '%</text>');\n        }\n        let d = 'M' + padL + ',' + ys(Number.isFinite(hours[0].socStart) ? hours[0].socStart : hours[0].soc).toFixed(1);\n        hours.forEach((h, i) => { d += 'L' + (padL + (i + 1) * colW).toFixed(1) + ',' + ys(h.soc).toFixed(1); });\n        parts.push('<path class=\"socline\" d=\"' + d + '\"/>');\n    }\n    // \"now\" marker\n    const nowX = padL + Math.min(1, Math.max(0, (nowMs - hours[0].start) / P)) * colW;\n    parts.push('<line class=\"nowline\" x1=\"' + nowX.toFixed(1) + '\" x2=\"' + nowX.toFixed(1) + '\" y1=\"' + padT + '\" y2=\"' + (padT + plotH) + '\"/>');\n    parts.push('<text class=\"axis\" x=\"' + nowX.toFixed(1) + '\" y=\"' + (padT + plotH + 32) + '\" text-anchor=\"middle\">now</text>');\n    // hover targets: the full column, larger than the bar\n    hours.forEach((h, i) => {\n        const tip = fmtFull.format(new Date(h.start)) + '|' + MODES[h.mode].label + '|' + eur(h.price)\n            + '|' + (h.threshold === null ? '' : eur(h.threshold)) + '|' + h.targetSoc\n            + '|' + (opt ? Math.round(h.soc) + '% · load ' + h.load.toFixed(2) + ' · solar ' + h.solar.toFixed(2) + ' · grid ' + h.grid.toFixed(2) + ' kWh' : '');\n        parts.push('<rect class=\"hit\" x=\"' + (padL + i * colW).toFixed(1) + '\" y=\"' + padT + '\" width=\"' + colW.toFixed(1) + '\" height=\"' + plotH + '\" data-tip=\"' + esc(tip) + '\"/>');\n    });\n    chart = '<svg viewBox=\"0 0 ' + W + ' ' + HGT + '\" role=\"img\" aria-label=\"Planned battery mode and price per period\">'\n        + parts.join('') + '</svg>';\n}\n\n// ---------- summary + table ----------\nconst cur = hours.find(h => h.start <= nowMs && nowMs < h.start + P) || hours[0];\nconst counts = { charge: 0, self: 0, hold: 0 };\nhours.forEach(h => counts[h.mode]++);\nconst tiles = [\n    ['Now', cur ? MODES[cur.mode].label : '–', cur ? MODES[cur.mode].desc : ''],\n    ['Battery SoC', soc && soc.value !== null ? Number(soc.value).toFixed(0) + '%' : '–',\n        !soc ? 'waiting for the GX' : (soc.value === null ? 'unknown since ' : 'last change ') + fmtHour.format(new Date(soc.at))],\n    ['Price now', cur ? eur(cur.price) : '–', cur && cur.threshold !== null ? 'threshold ' + eur(cur.threshold) : ''],\n    ['Next charge window', next ? fmtFull.format(new Date(next.start)) + ' – ' + fmtHour.format(new Date(next.end)) : 'none yet',\n        next ? 'avg ' + eur(next.price) + (opt ? ' · to ' + next.target + '%' : '') : (opt ? 'none needed in the plan' : 'tomorrow’s prices arrive in the afternoon')],\n    ['Planned', hrs(hours.length), hrs(counts.charge) + ' charge · ' + hrs(counts.self) + ' self · ' + hrs(counts.hold) + ' hold'\n        + (stored && stored.slotCount ? ' · ' + stored.slotCount + ' GX slots' : '')]\n];\nif (opt) {\n    const sum = k => hours.reduce((s, h) => s + (h[k] || 0), 0);\n    tiles.push(['Expected cost', stored.expectedCost !== undefined ? '€' + Number(stored.expectedCost).toFixed(2) : '–',\n        'without battery €' + Number(stored.costWithoutBattery).toFixed(2) + ' (rest of the plan)']);\n    tiles.push(['Forecast', sum('solar').toFixed(1) + ' kWh solar', sum('load').toFixed(1) + ' kWh load · '\n        + (stored.solar === 'off' ? 'solar off' : stored.solar) + ' · ' + (stored.learnedHours ? stored.learnedHours + ' h load learned' : 'default load profile')]);\n}\nconst rows = hours.map(h => '<tr class=\"' + (h === cur ? 'cur' : '') + '\"><td>' + esc(fmtFull.format(new Date(h.start)))\n    + '</td><td><span class=\"sw m-' + h.mode + '\"></span>' + MODES[h.mode].label\n    + '</td><td class=\"num\">' + eur(h.price) + '</td><td class=\"num\">' + eur(h.threshold)\n    + '</td><td class=\"num\">' + h.targetSoc + '%</td><td class=\"num\">' + h.strategy + '/' + h.restrictions\n    + (opt ? '</td><td class=\"num\">' + h.load.toFixed(2) + '</td><td class=\"num\">' + h.solar.toFixed(2) + '</td><td class=\"num\">' + h.grid.toFixed(2)\n        + '</td><td class=\"num\">' + Math.round(h.soc) + '%' : '') + '</td></tr>').join('');\n\nmsg.headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.payload = `<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta http-equiv=\"refresh\" content=\"300\">\n<title>DESS schedule</title>\n<style>\n.viz-root{color-scheme:light;--surface-1:#fcfcfb;--surface-2:#f3f2ef;--text-primary:#0b0b0b;--text-secondary:#52514e;\n  --grid:#e4e3df;--axis:#8a8984;--s-charge:#2a78d6;--s-self:#eb6834;--s-hold:#1baf7a;--s-soc:#7c4dd6}\n@media (prefers-color-scheme:dark){.viz-root{color-scheme:dark;--surface-1:#1a1a19;--surface-2:#242422;--text-primary:#f0efec;\n  --text-secondary:#c3c2b7;--grid:#33332f;--axis:#7d7c76;--s-charge:#3987e5;--s-self:#d95926;--s-hold:#199e70;--s-soc:#a688f0}}\nhtml,body{margin:0}\nbody.viz-root{background:var(--surface-1);color:var(--text-primary);font:14px/1.4 system-ui,-apple-system,\"Segoe UI\",sans-serif}\nmain{max-width:1000px;margin:0 auto;padding:20px}\nh1{font-size:20px;margin:0 0 2px}.sub{color:var(--text-secondary);margin:0 0 16px}\n.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}\n.tile{background:var(--surface-2);border-radius:8px;padding:10px 12px}\n.tile .k{color:var(--text-secondary);font-size:12px}.tile .v{font-size:18px;font-weight:600}.tile .d{color:var(--text-secondary);font-size:12px}\n.legend{display:flex;flex-wrap:wrap;gap:16px;color:var(--text-secondary);font-size:13px;margin:4px 0 6px}\n.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}\n.sw.line{height:0;border-top:2px dashed var(--text-secondary);border-radius:0;vertical-align:3px;width:16px}\n.m-charge{fill:var(--s-charge);background:var(--s-charge)}.m-self{fill:var(--s-self);background:var(--s-self)}.m-hold{fill:var(--s-hold);background:var(--s-hold)}\n.chart{position:relative}svg{width:100%;height:auto;display:block}\n.grid{stroke:var(--grid);stroke-width:1}.baseline{stroke:var(--axis);stroke-width:1}\n.day{stroke:var(--axis);stroke-width:1;stroke-dasharray:2 3}\n.axis{fill:var(--text-secondary);font-size:11px}.day-label{font-weight:600}\n.threshold{fill:none;stroke:var(--text-primary);stroke-width:2;stroke-dasharray:5 4;opacity:.7}\n.nowline{stroke:var(--text-primary);stroke-width:1.5}\n.socline{fill:none;stroke:var(--s-soc);stroke-width:2;stroke-linejoin:round}.soc-axis{fill:var(--s-soc)}\n.sw.line.soc{border-top:2px solid var(--s-soc)}\n.hit{fill:transparent;cursor:crosshair}.hit:hover{fill:var(--text-primary);fill-opacity:.06}\n.tip{position:absolute;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--grid);\n  border-radius:6px;padding:6px 8px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.15);white-space:nowrap;display:none}\n.tip b{display:block}.tip .muted{color:var(--text-secondary)}\ndetails{margin-top:16px}summary{cursor:pointer;color:var(--text-secondary)}\ntable{border-collapse:collapse;width:100%;margin-top:8px;font-size:13px}\nth,td{padding:4px 8px;border-bottom:1px solid var(--grid);text-align:left}th{color:var(--text-secondary);font-weight:500}\ntd.num,th.num{text-align:right;font-variant-numeric:tabular-nums}tr.cur td{font-weight:600}\n.empty{padding:40px;text-align:center;color:var(--text-secondary)}\nfooter{color:var(--text-secondary);font-size:12px;margin-top:16px}\n</style></head>\n<body class=\"viz-root\"><main>\n<h1>DESS schedule</h1>\n<p class=\"sub\">Planned ${stored ? esc(fmtFull.format(new Date(stored.plannedAt))) : '–'} · prices: EnergyZero ${esc(cfg.priceProperty || 'all_in_with_vat')} (EUR/kWh) · ${PMIN === 15 ? '15-minute' : 'hourly'} prices · ${opt ? 'optimizer' + (stored.socAtStart !== undefined ? ' from SOC ' + esc(stored.socAtStart) + '%' : '') : (stored && stored.fallback ? 'rules planner (fallback: ' + esc(stored.fallback) + ')' : 'charge ' + esc(cfg.chargeHours || 3) + ' h to ' + esc(cfg.targetSoc || 100) + '%')}</p>\n<div class=\"tiles\">${tiles.map(t => '<div class=\"tile\"><div class=\"k\">' + esc(t[0]) + '</div><div class=\"v\">' + esc(t[1]) + '</div><div class=\"d\">' + esc(t[2]) + '</div></div>').join('')}</div>\n<div class=\"legend\">\n  <span><span class=\"sw m-charge\"></span>Charge (${hrs(counts.charge)})</span>\n  <span><span class=\"sw m-self\"></span>Self-consume (${hrs(counts.self)})</span>\n  <span><span class=\"sw m-hold\"></span>Hold (${hrs(counts.hold)})</span>\n  <span><span class=\"sw line\"></span>${opt && !stored.keepFull ? 'Value of stored energy (self-consume above)' : opt ? 'Self-consume threshold (cost of stored energy)' : 'Self-consume threshold'}</span>\n  ${opt ? '<span><span class=\"sw line soc\"></span>Planned SOC (right axis)</span>' : ''}\n</div>\n<div class=\"chart\">${chart}<div class=\"tip\" id=\"tip\"></div></div>\n<details${hours.length && hours.length <= 12 ? ' open' : ''}><summary>Table (${hours.length} ${PMIN === 15 ? 'quarters' : 'hours'})</summary>\n<table><thead><tr><th>Start</th><th>Mode</th><th class=\"num\">Price</th><th class=\"num\">Threshold</th><th class=\"num\">Target SOC</th><th class=\"num\">Strategy/Restr.</th>${opt ? '<th class=\"num\">Load kWh</th><th class=\"num\">Solar kWh</th><th class=\"num\">Grid kWh</th><th class=\"num\">Planned SOC</th>' : ''}</tr></thead>\n<tbody>${rows}</tbody></table></details>\n<footer>Read-only view of the plan in flow context; refreshes every 5 minutes.${opt && stored.notes && stored.notes.length ? ' Notes: ' + esc(stored.notes.join('; ')) + '.' : ''} JSON: <a href=\"?format=json\">?format=json</a></footer>\n</main>\n<script>\n(function(){var tip=document.getElementById('tip'),box=document.querySelector('.chart');if(!box)return;\nbox.addEventListener('mousemove',function(e){var t=e.target;if(!t.dataset||!t.dataset.tip){tip.style.display='none';return;}\nvar p=t.dataset.tip.split('|'),b=box.getBoundingClientRect();\ntip.innerHTML='<b>'+p[0]+'</b>'+p[1]+' · target '+p[4]+'%<br>price '+p[2]+(p[3]?'<br><span class=\"muted\">threshold '+p[3]+'</span>':'')+(p[5]?'<br><span class=\"muted\">SOC '+p[5]+'</span>':'');\ntip.style.display='block';var x=e.clientX-b.left+12;if(x+tip.offsetWidth>b.width)x=e.clientX-b.left-tip.offsetWidth-12;\ntip.style.left=x+'px';tip.style.top=(e.clientY-b.top+12)+'px';});\nbox.addEventListener('mouseleave',function(){tip.style.display='none';});})();\n</script>\n</body></html>`;\nreturn msg;\n",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -922,7 +924,7 @@
     "z": "1bff9db5d5d24e43",
     "g": "a7d3e9f1c2b84d60",
     "name": "Store current SoC",
-    "func": "// Latest battery SoC for the /dess page (read-only; not used by the planner).\n// null/empty = the GX reports no valid SoC (e.g. battery monitor offline): store it as unknown, not 0.\nconst raw = msg.payload;\nconst v = (typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '')) ? Number(raw) : NaN;\nconst value = Number.isFinite(v) ? v : null;\nflow.set('cheapestHourDessSoc', { value: value, at: Date.now() });\nnode.status(value === null ? { fill: 'grey', shape: 'ring', text: 'unknown' } : { fill: 'green', shape: 'dot', text: value.toFixed(1) + '%' });\nreturn null;",
+    "func": "// Latest battery SoC: the optimizer plans from it, the /dess page shows it.\n// null/empty = the GX reports no valid SoC (e.g. battery monitor offline): store it as unknown, not 0.\nconst raw = msg.payload;\nconst v = (typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '')) ? Number(raw) : NaN;\nconst value = Number.isFinite(v) ? v : null;\nflow.set('cheapestHourDessSoc', { value: value, at: Date.now() });\nnode.status(value === null ? { fill: 'grey', shape: 'ring', text: 'unknown' } : { fill: 'green', shape: 'dot', text: value.toFixed(1) + '%' });\nreturn null;",
     "outputs": 0,
     "timeout": 0,
     "noerr": 0,
@@ -932,5 +934,439 @@
     "x": 370,
     "y": 1700,
     "wires": []
+  },
+  {
+    "id": "b7c1e9a4d2f86035",
+    "type": "function",
+    "z": "1bff9db5d5d24e43",
+    "g": "5e76815cd26147e7",
+    "name": "Optimizer planner",
+    "func": "// Cost optimizer: plans the battery per price period (hour or quarter) from now until the\n// last known price, by dynamic programming over the battery's state of charge (and, with\n// keepFull, the cost of the stored energy). See \"2. Battery model\" for keepFull.\n//\n// Inputs (flow context):\n//   prices (import, cheapestHourDessPrices), feed-in prices (cheapestHourDessFeedIn),\n//   solar forecast (cheapestHourDessSolar, Forecast.Solar), learned consumption\n//   (cheapestHourDessLoad, default profile until there is data), battery SoC from the GX.\n// Per period it chooses one of:\n//   charge - charge from the grid to a planned SOC: Strategy 2, TargetSoc = planned SOC at\n//            the end of the charge run (keepFull: 100%, or less when forecast solar fills\n//            the rest before the battery is used), Restrictions 1 (battery never exports)\n//   self   - battery covers the net load, solar surplus charges it: Strategy 1, Restrictions 1\n//   hold   - no discharge, grid covers the load, solar surplus charges it:\n//            Strategy 2, TargetSoc 100, Restrictions 2\n// and minimises: import x price - export x feed-in price + b_cycle_cost per kWh from the\n// battery - value of the energy left at the end (at the cheapest prices of the last day).\n// The plan is redone every hour from the real SoC, so forecast errors correct themselves.\n//\n// Output 1: the plan (to the GX writer). Output 2: to the Rules planner, when\n// planner is 'rules' or when the optimizer cannot plan (e.g. no SoC from the GX yet).\nconst cfg = msg.config || flow.get('cheapestHourDessConfig') || {};\nmsg.config = cfg;\nif (cfg.planner === 'rules') return [null, msg];\nconst fallback = why => {\n    node.warn('Optimizer: ' + why + '; using the rules planner for this run.');\n    node.status({ fill: 'yellow', shape: 'ring', text: why + ' -> rules planner' });\n    msg.fallback = why;\n    return [null, msg];\n};\n\nconst TZ = 'Europe/Amsterdam';\nconst prices = flow.get('cheapestHourDessPrices') || {};\nconst feedInPrices = flow.get('cheapestHourDessFeedIn') || {};\nconst SLOTS = Number.isInteger(cfg.scheduleSlots) && cfg.scheduleSlots > 0 ? cfg.scheduleSlots : 48;\nconst PMIN = Number(cfg.priceInterval) === 15 ? 15 : 60;\nconst P = PMIN * 60000, H = 3600000;\nconst dt = PMIN / 60;                                          // hours per period\nconst num = (v, d) => Number.isFinite(Number(v)) ? Number(v) : d;\nconst cap = num(cfg.b_max, 0) > 0 ? Number(cfg.b_max) : 10;     // kWh\nconst tbMax = num(cfg.tb_max, 0) > 0 ? Number(cfg.tb_max) : 5;  // kW\nconst fbMax = num(cfg.fb_max, 0) > 0 ? Number(cfg.fb_max) : 5;  // kW\nconst rte = num(cfg.roundTripEfficiency, 1) > 0 && num(cfg.roundTripEfficiency, 1) <= 1 ? Number(cfg.roundTripEfficiency) : 1;\nconst etaC = Math.sqrt(rte), etaD = Math.sqrt(rte);            // losses split over charge and discharge\nconst cycle = num(cfg.b_cycle_cost, 0);                         // EUR per kWh delivered by the battery\nconst goal = num(cfg.targetSoc, 0) > 0 ? Math.min(100, Number(cfg.targetSoc)) : 100;   // max SOC from the grid\nconst minSoc = num(cfg.minSoc, 0) > 0 && Number(cfg.minSoc) < 100 ? Number(cfg.minSoc) : 10;\nconst feedInAllowed = cfg.feed_in_possible !== false;\nconst feedInFee = num(cfg.feedInFee, 0);\nconst netMeteringUntil = cfg.netMeteringUntil ? Date.parse(cfg.netMeteringUntil + 'T00:00:00') : NaN;\nconst solarCfg = cfg.solar || {};\nconst solarOn = solarCfg.enabled === true;\nconst solarFactor = num(solarCfg.factor, 1) >= 0 ? num(solarCfg.factor, 1) : 1;\n\nconst soc = flow.get('cheapestHourDessSoc');\nif (!soc || soc.value === null || soc.value === undefined || !Number.isFinite(Number(soc.value))) return fallback('no battery SoC from the GX yet');\n\n// ---------- 1. Inputs per period ----------\nconst fmtHW = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, weekday: 'short', hour: '2-digit', hourCycle: 'h23' });\nconst hw = t => { const p = Object.fromEntries(fmtHW.formatToParts(new Date(t)).map(x => [x.type, x.value])); return { h: parseInt(p.hour, 10) % 24, w: p.weekday }; };\n\n// Consumption: learned average kW per hour (cheapestHourDessLoad: { hourStartMs: kW }).\n// Estimate = median of the same local hour over the last learnDays days, mixed 50/50 with\n// the same hour on the same weekday (last 4 weeks) when there are at least 2 of those.\n// With fewer than 3 days of data the default profile fills in.\nconst profile = Array.isArray(cfg.loadProfileKw) && cfg.loadProfileKw.length === 24 ? cfg.loadProfileKw.map(Number) : null;\nconst baseLoad = num(cfg.baseLoadKw, 0.35);\nconst learnDays = num(cfg.learnDays, 14) > 0 ? Number(cfg.learnDays) : 14;\nconst learned = flow.get('cheapestHourDessLoad') || {};\nconst byHour = {}, byHourWeekday = {};\nconst nowMs = Date.now();\nfor (const [k, kw] of Object.entries(learned)) {\n    const t = Number(k);\n    if (!Number.isFinite(kw) || t < nowMs - 28 * 86400000) continue;\n    const { h, w } = hw(t);\n    if (t >= nowMs - learnDays * 86400000) (byHour[h] = byHour[h] || []).push(kw);\n    (byHourWeekday[w + h] = byHourWeekday[w + h] || []).push(kw);\n}\nconst median = a => { const s = a.slice().sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };\nconst mean = a => a.reduce((s, v) => s + v, 0) / a.length;\nconst loadCache = {};\nfunction loadKw(t) {\n    const { h, w } = hw(t);\n    const key = w + h;\n    if (loadCache[key] !== undefined) return loadCache[key];\n    const def = profile ? profile[h] : baseLoad;\n    const d = byHour[h] || [], wk = byHourWeekday[key] || [];\n    let est = def;\n    if (d.length) {\n        est = median(d);\n        if (wk.length >= 2) est = 0.5 * est + 0.5 * mean(wk);\n        if (d.length < 3) est = (d.length / 3) * est + (1 - d.length / 3) * def;\n    }\n    return (loadCache[key] = Math.max(0, est));\n}\nlet learnedHours = 0;\nfor (const a of Object.values(byHour)) learnedHours += a.length;\n\n// Solar: Forecast.Solar power points per plane [[ms, W], ...], integrated (linear\n// interpolation) over each period, times solar.factor.\nconst solarStore = flow.get('cheapestHourDessSolar') || {};\nconst planes = solarOn ? Object.values(solarStore.planes || {}).filter(p => p && Array.isArray(p.points) && p.points.length > 1) : [];\nlet solarUntil = 0;\nfor (const p of planes) solarUntil = Math.max(solarUntil, p.points[p.points.length - 1][0]);\nfunction energyWh(points, a, b) {          // integral of linear-interpolated W over [a, b) in Wh\n    let wh = 0;\n    for (let j = 0; j + 1 < points.length; j++) {\n        const [t1, w1] = points[j], [t2, w2] = points[j + 1];\n        if (t2 <= a || t1 >= b || t2 <= t1) continue;\n        // between sunset and the next sunrise both points are 0\n        const lo = Math.max(a, t1), hi = Math.min(b, t2);\n        const wAt = t => w1 + (w2 - w1) * (t - t1) / (t2 - t1);\n        wh += (wAt(lo) + wAt(hi)) / 2 * (hi - lo) / H;\n    }\n    return wh;\n}\nconst solarKwh = t => planes.reduce((s, p) => s + energyWh(p.points, t, t + P), 0) / 1000 * solarFactor;\n\nconst t0 = Math.floor(nowMs / P) * P;\nconst MAX_PERIODS = 3 * 24 * 60 / PMIN;\nconst per = [];\nlet missingFeedIn = 0;\nfor (let i = 0; i < MAX_PERIODS; i++) {\n    const t = t0 + i * P;\n    const buy = prices[String(t)];\n    if (buy === undefined) break;\n    let sell;\n    if (Number.isFinite(netMeteringUntil) && t < netMeteringUntil) sell = buy;   // net metering (saldering)\n    else if (feedInPrices[String(t)] !== undefined) sell = feedInPrices[String(t)] - feedInFee;\n    else { sell = 0; missingFeedIn++; }\n    const allowFeedIn = feedInAllowed && sell >= 0;            // negative feed-in price: block export\n    const load = loadKw(t) * dt;\n    const pv = solarOn ? solarKwh(t) : 0;\n    per.push({ start: t, buy: buy, sell: allowFeedIn ? sell : 0, allowFeedIn: allowFeedIn, load: load, pv: pv, net: load - pv });\n}\nif (!per.length) return fallback('no price for the current period yet');\nconst n = per.length;\n// Only the remaining part of the current period counts.\nconst firstFrac = Math.max(0.05, (t0 + P - nowMs) / P);\n\n// Value of energy left in the battery at the end: it saves charging that energy later,\n// at the average of the cheapest chargeHours of the last 24 hours of known prices.\nconst endT = per[n - 1].start + P;\nconst tail = Object.entries(prices).map(([k, v]) => [Number(k), v]).filter(([k]) => k >= endT - 24 * H && k < endT).map(([, v]) => v).sort((a, b) => a - b);\nconst nLow = Math.max(1, Math.round(num(cfg.chargeHours, 3) * 60 / PMIN));\nconst pLow = tail.length ? mean(tail.slice(0, nLow)) : mean(per.map(p => p.buy));\nconst termVal = pLow / etaC;                                     // EUR per kWh in the battery\n\n// ---------- 2. Battery model ----------\n// keepFull (default true):\n//  - every charge from the grid must leave the battery full (100%) by the time it next\n//    discharges; solar surplus expected in between counts, so the grid only adds the rest;\n//  - the battery only discharges when price > cost of the stored energy / efficiency + b_cycle_cost.\n//    The cost of the stored energy is a running average of what went in: grid energy at its\n//    price, solar at its feed-in value (what exporting it would have earned).\n// keepFull false: pure cost minimisation (partial charges, discharge whenever it pays off).\nconst keepFull = cfg.keepFull !== false;\nconst K = 100, STEP = cap / K;                                   // SOC in 1% steps\nconst eMin = cap * minSoc / 100, eGoal = cap * goal / 100;\nconst eFull = cap - STEP / 2;                                    // counts as full\nconst CHG = keepFull ? 5 : 1;                                    // grid-charge choices in 5% steps (and the max)\n\n// Cost of the energy in the battery now (EUR per stored kWh): carried over from the previous\n// optimizer plan, else the last ended charge window of the rules planner, else the cheap price.\nfunction basisNow() {\n    const prev = flow.get('cheapestHourDessPlan');\n    if (prev && prev.planner === 'optimizer' && Array.isArray(prev.periods)) {\n        const cur = prev.periods.find(q => q.start <= nowMs && nowMs < q.start + P && Number.isFinite(q.basisStart));\n        if (cur) return cur.basisStart;\n    }\n    const ended = Object.values(flow.get('cheapestHourDessTargets') || {})\n        .filter(w => w && w.end && Date.parse(w.end) <= nowMs && Number.isFinite(Number(w.price)))\n        .sort((a, b) => Date.parse(a.end) - Date.parse(b.end)).pop();\n    return (ended ? Number(ended.price) : pLow) / etaC;\n}\nconst b0 = basisNow();\n// Basis grid: every new basis is a weighted average of the current one and prices / etaC.\nlet bLo = b0, bHi = b0;\nfor (const p of per) for (const v of [p.buy / etaC, p.sell / etaC]) { if (v < bLo) bLo = v; if (v > bHi) bHi = v; }\nconst J = keepFull ? 40 : 0;\nconst BW = J ? Math.max(1e-6, (bHi - bLo) / J) : 1;\nconst bAt = j => bLo + j * BW;\n\n// Hold/self: no grid charging. Surplus solar charges the battery (up to tb_max);\n// in self a deficit is covered by the battery down to minSoc (up to fb_max).\nfunction passive(e, p, f, discharge) {\n    const net = p.net * f;\n    if (net >= 0) {\n        if (!discharge) return { e2: e, grid: net, dis: 0, c: 0 };\n        const d = Math.min(net, fbMax * dt * f, Math.max(0, e - eMin) * etaD);\n        return { e2: e - d / etaD, grid: net - d, dis: d, c: 0 };\n    }\n    const s = -net;\n    const c = Math.min(s, tbMax * dt * f, Math.max(0, cap - e) / etaC);\n    return { e2: e + c * etaC, grid: -(s - c), dis: 0, c: c };\n}\nconst cost = (p, grid, dis) => (grid > 0 ? grid * p.buy : grid * p.sell) + dis * cycle;\n// New average cost after adding c (solar, AC kWh) and x (grid, AC kWh).\nfunction newBasis(e, b, p, c, x) {\n    const add = (c + x) * etaC;\n    if (add <= 1e-12) return b;\n    const e2 = e + add;\n    return Math.min(bHi, Math.max(bLo, (e * b + c * p.sell + x * p.buy) / e2));\n}\n// State value index: flag (0/1: grid-charged since the last discharge), SOC k, basis j.\nconst NK = K + 1, NJ = J + 1;\nconst idx = (fl, k, j) => (fl * NK + k) * NJ + j;\nfunction interp(V, fl, e, b) {\n    const x = Math.min(K, Math.max(0, e / STEP)), k = Math.min(K - 1, Math.floor(x)), fx = x - k;\n    let fy = 0, j = 0;\n    if (J) { const y = Math.min(J, Math.max(0, (b - bLo) / BW)); j = Math.min(J - 1, Math.floor(y)); fy = y - j; }\n    const v = (kk, jj) => V[idx(fl, kk, jj)];\n    if (!J) return v(k, 0) * (1 - fx) + v(k + 1, 0) * fx;\n    return (v(k, j) * (1 - fx) + v(k + 1, j) * fx) * (1 - fy) + (v(k, j + 1) * (1 - fx) + v(k + 1, j + 1) * fx) * fy;\n}\n// All allowed options at state (e, b, fl): [{ mode, e2, b2, fl2, grid, dis, cost }]\nfunction options(e, b, fl, p, f) {\n    const hold = passive(e, p, f, false);\n    const out = [{ mode: 'hold', e2: hold.e2, b2: newBasis(e, b, p, hold.c, 0), fl2: fl, grid: hold.grid, dis: 0 }];\n    const self = passive(e, p, f, true);\n    if (self.dis <= 0) out.push({ mode: 'self', e2: self.e2, b2: out[0].b2, fl2: fl, grid: self.grid, dis: 0 });\n    else if (!keepFull || (p.buy > b / etaD + cycle + 1e-9 && !(fl && e < eFull)))\n        out.push({ mode: 'self', e2: self.e2, b2: b, fl2: 0, grid: self.grid, dis: self.dis });\n    // charge from the grid to a higher SOC, within tb_max and targetSoc\n    const room = tbMax * dt * f - hold.c;\n    const top = Math.min(Math.max(eGoal, hold.e2), hold.e2 + Math.max(0, room) * etaC);\n    const k0 = Math.floor(hold.e2 / STEP + 1e-9) + 1, kTop = Math.min(K, Math.floor(top / STEP + 1e-9));\n    for (let k = k0; k <= kTop; k++) {\n        if (k !== kTop && k % CHG) continue;\n        const x = (k * STEP - hold.e2) / etaC;\n        out.push({ mode: 'charge', e2: k * STEP, b2: newBasis(e, b, p, hold.c, x), fl2: keepFull ? 1 : 0, grid: hold.grid + x, dis: 0 });\n    }\n    for (const o of out) o.cost = cost(p, o.grid, o.dis);\n    return out;\n}\n\n// ---------- 3. Backward pass: V[i] = lowest cost from period i per state ----------\n// End of the plan: stored energy is worth termVal per kWh. A battery charged from the grid\n// that is not full yet is penalised (10 EUR/kWh missing), so every charge aims for 100%.\nconst V = new Array(n + 1);\nV[n] = new Float64Array(2 * NK * NJ);\nfor (let fl = 0; fl < 2; fl++) for (let k = 0; k <= K; k++) for (let j = 0; j <= J; j++) {\n    const e = k * STEP;\n    V[n][idx(fl, k, j)] = -e * termVal + (keepFull && fl ? Math.max(0, cap - e) * 10 : 0);\n}\nfor (let i = n - 1; i >= 0; i--) {\n    const Vi = new Float64Array(2 * NK * NJ), Vn = V[i + 1], p = per[i], f = i === 0 ? firstFrac : 1;\n    for (let fl = 0; fl < (keepFull ? 2 : 1); fl++) for (let k = 0; k <= K; k++) for (let j = 0; j <= J; j++) {\n        let best = Infinity;\n        for (const o of options(k * STEP, bAt(j), fl, p, f)) {\n            const c = o.cost + interp(Vn, o.fl2, o.e2, o.b2);\n            if (c < best) best = c;\n        }\n        Vi[idx(fl, k, j)] = best;\n    }\n    V[i] = Vi;\n}\n\n// ---------- 4. Forward pass from the real SoC ----------\nconst EPS = 1e-6;                                              // EUR: treat as a tie\nconst PREF = { hold: 0, self: 1, charge: 2 };\nlet e = Math.min(cap, Math.max(0, Number(soc.value) / 100 * cap));\nlet b = b0, fl = 0;\nconst e0 = e;\nlet prevMode = null, totalCost = 0, baseCost = 0;\nconst periods = [];\nfor (let i = 0; i < n; i++) {\n    const p = per[i], f = i === 0 ? firstFrac : 1, Vn = V[i + 1];\n    let best = null;\n    for (const o of options(e, b, fl, p, f)) {\n        o.total = o.cost + interp(Vn, o.fl2, o.e2, o.b2);\n        if (!best || o.total < best.total - EPS\n            || (Math.abs(o.total - best.total) <= EPS && (o.mode === prevMode ? 0 : 1) + PREF[o.mode] / 10 < (best.mode === prevMode ? 0 : 1) + PREF[best.mode] / 10)) best = o;\n    }\n    // Threshold shown: keepFull = discharge only above this (stored energy cost / efficiency\n    // + cycle cost); otherwise the value of 1 kWh from the battery later in the plan.\n    let threshold;\n    if (keepFull) threshold = b / etaD + cycle;\n    else {\n        const eV = Math.max(best.e2, STEP);\n        threshold = (interp(Vn, 0, eV - STEP, 0) - interp(Vn, 0, eV, 0)) / STEP / etaD + cycle;\n    }\n    totalCost += best.cost;\n    baseCost += cost(p, p.net * f, 0);\n    periods.push({\n        start: p.start, mode: best.mode, price: p.buy, feedIn: p.sell, threshold: threshold,\n        load: p.load * f, solar: p.pv * f, grid: best.grid,\n        socStart: e / cap * 100, soc: best.e2 / cap * 100, basisStart: b, basis: best.b2, allowFeedIn: p.allowFeedIn\n    });\n    prevMode = best.mode;\n    e = best.e2; b = best.b2; fl = best.fl2;\n}\ntotalCost -= (e - e0) * termVal;                               // energy left vs. now, at the end value\n\n// ---------- 5. GX settings per period, merged into slots ----------\n// A charge run gets one target: the planned SOC at its end, so the GX spreads the charge\n// over the run. Self: TargetSoc = minSoc (ignored by the GX). Hold: TargetSoc 100 (required:\n// a lower target makes the GX discharge towards it).\nfor (let i = 0; i < periods.length; i++) {\n    const p = periods[i];\n    if (p.mode === 'charge') {\n        let j = i;\n        while (j + 1 < periods.length && periods[j + 1].mode === 'charge') j++;\n        const tgt = Math.min(100, Math.ceil(periods[j].soc - 1e-6));\n        for (let k = i; k <= j; k++) Object.assign(periods[k], { targetSoc: tgt, strategy: 2, restrictions: 1 });\n        i = j;\n    } else if (p.mode === 'self') Object.assign(p, { targetSoc: minSoc, strategy: 1, restrictions: 1 });\n    else Object.assign(p, { targetSoc: 100, strategy: 2, restrictions: 2 });\n}\nconst slots = [];\nlet used = 0;\nfor (const p of periods) {\n    const last = slots[slots.length - 1];\n    const feedIn = p.allowFeedIn ? 1 : 0;\n    if (last && last.mode === p.mode && last.TargetSoc === p.targetSoc && last.Strategy === p.strategy\n        && last.Restrictions === p.restrictions && last.AllowGridFeedIn === feedIn && (last.Start + last.Duration) * 1000 === p.start) {\n        last.Duration += P / 1000;\n    } else {\n        if (slots.length === SLOTS) break;\n        slots.push({ mode: p.mode, Start: p.start / 1000, Duration: P / 1000, TargetSoc: p.targetSoc, AllowGridFeedIn: feedIn, Restrictions: p.restrictions, Strategy: p.strategy });\n    }\n    used++;\n}\nconst planned = periods.slice(0, used);\nconst r = (v, d) => Math.round(v * Math.pow(10, d)) / Math.pow(10, d);\nfor (const p of planned) {\n    for (const k of ['load', 'solar', 'grid']) p[k] = r(p[k], 3);\n    for (const k of ['soc', 'socStart']) p[k] = r(p[k], 1);\n    p.threshold = r(p.threshold, 4);\n    p.basisStart = r(p.basisStart, 5); p.basis = r(p.basis, 5);\n}\n\nconst fmt = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });\nconst label = t => fmt.format(new Date(t)).replace(', ', ' ');\nconst hrs = c => String(+(c * PMIN / 60).toFixed(2)) + 'h';\nconst counts = { charge: 0, self: 0, hold: 0 };\nconst lines = planned.map(p => {\n    counts[p.mode]++;\n    return label(p.start) + '  ' + p.mode.padEnd(6) + ' ' + p.price.toFixed(4) + ' (threshold ' + p.threshold.toFixed(4) + ')'\n        + '  load ' + p.load.toFixed(2) + ' solar ' + p.solar.toFixed(2) + ' grid ' + p.grid.toFixed(2) + ' kWh  SOC ' + p.soc.toFixed(0) + '%';\n});\nconst notes = [];\nif (solarOn && !planes.length) notes.push('no solar forecast yet');\nif (solarOn && planes.length && solarUntil < endT - 12 * H) notes.push('solar forecast ends ' + label(solarUntil));\nif (missingFeedIn) notes.push(missingFeedIn + ' periods without feed-in price (valued at 0)');\nif (notes.length) node.warn('Optimizer: ' + notes.join('; '));\n\nflow.set('cheapestHourDessPlan', {\n    plannedAt: nowMs, planner: 'optimizer', interval: PMIN, slotCount: slots.length, periods: planned,\n    socAtStart: r(e0 / cap * 100, 1), expectedCost: r(totalCost, 2), costWithoutBattery: r(baseCost, 2),\n    endValue: r(termVal, 4), keepFull: keepFull, basisAtStart: r(b0, 4), learnedHours: learnedHours, solar: solarOn ? (planes.length ? 'forecast' : 'no forecast yet') : 'off', notes: notes\n});\nmsg.slots = slots;\nmsg.payload = lines;\nmsg.topic = 'optimizer plan';\nnode.status({ fill: notes.length ? 'yellow' : 'green', shape: 'dot', text: 'now ' + planned[0].mode + ' / ' + hrs(counts.charge) + ' charge, ' + hrs(counts.self) + ' self, ' + hrs(counts.hold) + ' hold, ' + slots.length + ' slots, est. €' + totalCost.toFixed(2) });\nreturn [msg, null];\n",
+    "outputs": 2,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 260,
+    "y": 890,
+    "wires": [
+      [
+        "4b9d2c7e1f3a5d80",
+        "c3a9e7f1b5d24068"
+      ],
+      [
+        "7e2b9c4d1a6f3e58"
+      ]
+    ],
+    "outputLabels": [
+      "plan",
+      "to rules planner"
+    ]
+  },
+  {
+    "id": "c3a9e7f1b5d24068",
+    "type": "debug",
+    "z": "1bff9db5d5d24e43",
+    "g": "5e76815cd26147e7",
+    "name": "Optimizer plan (per period)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 560,
+    "y": 830,
+    "wires": []
+  },
+  {
+    "id": "b6e1f9a3c5d27842",
+    "type": "comment",
+    "z": "1bff9db5d5d24e43",
+    "g": "8a1b2c3d4e5f6071",
+    "name": "Solar forecast",
+    "info": "Forecast.Solar (free public API, no key): one request per plane in cfg.solar.planes, every hour at :50 and after a deploy (at most every 30 min). Sends latitude, longitude, tilt, azimuth and kWp to api.forecast.solar.\nStores the power curve per plane in flow context (cheapestHourDessSolar); the optimizer integrates it per period and multiplies by solar.factor.\nDisabled until solar.enabled is true.",
+    "x": 150,
+    "y": 1830,
+    "wires": []
+  },
+  {
+    "id": "d8f2a6c1e9b34707",
+    "type": "inject",
+    "z": "1bff9db5d5d24e43",
+    "g": "8a1b2c3d4e5f6071",
+    "name": "Every hour (:50)",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "50 0-23 * * *",
+    "once": true,
+    "onceDelay": "10",
+    "topic": "solar",
+    "x": 170,
+    "y": 1890,
+    "wires": [
+      [
+        "e5b3c8d1f2a64719"
+      ]
+    ]
+  },
+  {
+    "id": "c9f4a2b6d8e13953",
+    "type": "inject",
+    "z": "1bff9db5d5d24e43",
+    "g": "8a1b2c3d4e5f6071",
+    "name": "Force solar refresh",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "refresh",
+    "x": 170,
+    "y": 1950,
+    "wires": [
+      [
+        "e5b3c8d1f2a64719"
+      ]
+    ]
+  },
+  {
+    "id": "e5b3c8d1f2a64719",
+    "type": "function",
+    "z": "1bff9db5d5d24e43",
+    "g": "8a1b2c3d4e5f6071",
+    "name": "Build Forecast.Solar requests",
+    "func": "// One Forecast.Solar request per plane in cfg.solar.planes (free public API, no key,\n// at most 12 requests per hour per IP address). Sends latitude, longitude and the\n// plane's tilt, azimuth and kWp to api.forecast.solar.\nconst cfg = flow.get('cheapestHourDessConfig') || {};\nconst s = cfg.solar || {};\nif (s.enabled !== true) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'solar disabled' });\n    return null;\n}\nconst planes = Array.isArray(s.planes) ? s.planes : [];\nconst ok = v => Number.isFinite(Number(v));\nif (!ok(s.latitude) || !ok(s.longitude) || !planes.length || planes.some(p => !p || !ok(p.declination) || !ok(p.azimuth) || !(Number(p.kwp) > 0))) {\n    node.status({ fill: 'red', shape: 'ring', text: 'check solar config' });\n    node.error('Solar forecast: set solar.latitude, solar.longitude and planes [{ declination, azimuth, kwp }] in the configuration.');\n    return null;\n}\n// At most every 30 minutes (redeploys also trigger this), unless forced.\nconst now = Date.now();\nif (msg.topic !== 'refresh' && now - (context.get('lastFetch') || 0) < 30 * 60000) {\n    node.status({ fill: 'grey', shape: 'dot', text: 'fetched less than 30 min ago' });\n    return null;\n}\ncontext.set('lastFetch', now);\n// Planes are cached per configuration, so a changed plane is not mixed with old data.\nconst sig = JSON.stringify([s.latitude, s.longitude, planes.map(p => [p.declination, p.azimuth, p.kwp])]);\nconst out = planes.map((p, i) => ({\n    topic: 'solar',\n    plane: i,\n    planeSig: sig,\n    url: 'https://api.forecast.solar/estimate/' + Number(s.latitude) + '/' + Number(s.longitude) + '/'\n        + Number(p.declination) + '/' + Number(p.azimuth) + '/' + Number(p.kwp) + '?time=iso8601'\n}));\nnode.status({ fill: 'blue', shape: 'dot', text: 'fetching ' + out.length + ' plane(s)' });\nreturn [out];\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 420,
+    "y": 1890,
+    "wires": [
+      [
+        "f1c7d4e2a8b95720"
+      ]
+    ]
+  },
+  {
+    "id": "f1c7d4e2a8b95720",
+    "type": "http request",
+    "z": "1bff9db5d5d24e43",
+    "g": "8a1b2c3d4e5f6071",
+    "name": "Fetch Forecast.Solar",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 680,
+    "y": 1890,
+    "wires": [
+      [
+        "a2d8e5f3b9c16731"
+      ]
+    ]
+  },
+  {
+    "id": "a2d8e5f3b9c16731",
+    "type": "function",
+    "z": "1bff9db5d5d24e43",
+    "g": "8a1b2c3d4e5f6071",
+    "name": "Store solar forecast",
+    "func": "// Stores the Forecast.Solar power curve per plane in flow context (cheapestHourDessSolar):\n// { sig, planes: { <i>: { points: [[ms, W], ...], at } } }. The optimizer integrates the\n// points over each price period. On an error the previous forecast is kept.\nconst stored = flow.get('cheapestHourDessSolar') || {};\nconst sol = stored.sig === msg.planeSig ? stored : { sig: msg.planeSig, planes: {} };\nconst watts = msg.payload && msg.payload.result && msg.payload.result.watts;\nif (msg.statusCode !== 200 || !watts || typeof watts !== 'object') {\n    const why = msg.payload && msg.payload.message && msg.payload.message.text ? ': ' + msg.payload.message.text : '';\n    node.warn('Forecast.Solar plane ' + msg.plane + ' failed (HTTP ' + msg.statusCode + why + '). Keeping the previous forecast.');\n    node.status({ fill: 'yellow', shape: 'ring', text: 'plane ' + msg.plane + ' HTTP ' + msg.statusCode });\n    return null;\n}\nconst points = Object.entries(watts)\n    .map(([k, w]) => [Date.parse(k), Number(w)])\n    .filter(([t, w]) => Number.isFinite(t) && Number.isFinite(w))\n    .sort((a, b) => a[0] - b[0]);\nsol.planes[msg.plane] = { points: points, at: Date.now() };\nflow.set('cheapestHourDessSolar', sol);\nconst days = (msg.payload.result.watt_hours_day) || {};\nnode.status({ fill: 'green', shape: 'dot', text: 'plane ' + msg.plane + ': ' + Object.entries(days).map(([d, wh]) => d.slice(5) + ' ' + (wh / 1000).toFixed(1) + ' kWh').join(', ') });\nreturn null;\n",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 910,
+    "y": 1890,
+    "wires": []
+  },
+  {
+    "id": "8a1b2c3d4e5f6071",
+    "type": "group",
+    "z": "1bff9db5d5d24e43",
+    "name": "8 — Solar forecast (Forecast.Solar)",
+    "style": {
+      "label": true
+    },
+    "nodes": [
+      "b6e1f9a3c5d27842",
+      "d8f2a6c1e9b34707",
+      "c9f4a2b6d8e13953",
+      "e5b3c8d1f2a64719",
+      "f1c7d4e2a8b95720",
+      "a2d8e5f3b9c16731"
+    ],
+    "x": 48,
+    "y": 1770,
+    "w": 1004,
+    "h": 220
+  },
+  {
+    "id": "d1e2f3a4b5c60817",
+    "type": "comment",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "name": "Consumption learning",
+    "info": "Integrates the AC consumption from the GX (com.victronenergy.system /Ac/Consumption/L1..L3/Power) per hour and stores the average kW per hour in flow context (cheapestHourDessLoad, 28 days). The optimizer estimates each hour from the last learnDays days (median) and the same weekday; loadProfileKw is used until there are 3 days.\nFlow context is in memory by default: configure a persistent contextStorage to keep what was learned across restarts.",
+    "x": 170,
+    "y": 2080,
+    "wires": []
+  },
+  {
+    "id": "e2f3a4b5c6d70928",
+    "type": "inject",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "name": "Every minute",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "tick",
+    "x": 160,
+    "y": 2320,
+    "wires": [
+      [
+        "f3a4b5c6d7e80a39"
+      ]
+    ]
+  },
+  {
+    "id": "f3a4b5c6d7e80a39",
+    "type": "function",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "name": "Learn consumption per hour",
+    "func": "// Learns the household consumption per hour from the GX (com.victronenergy.system\n// /Ac/Consumption/L1..L3/Power, AC loads, without battery charging). The power is\n// integrated over time; each completed hour that was at least 80% covered is stored as\n// average kW in flow context (cheapestHourDessLoad: { hourStartMs: kW }), 28 days kept.\n// msg.topic 'L1'/'L2'/'L3' = new phase power (W); 'tick' (every minute) = integrate.\nconst H = 3600000;\nconst now = Date.now();\nconst st = context.get('st') || { phase: {}, lastT: null, lastW: null, hour: null, wh: 0, covered: 0 };\nconst store = flow.get('cheapestHourDessLoad') || {};\nfunction finishHour() {\n    if (st.hour !== null && st.covered >= 0.8 * H) {\n        store[String(st.hour)] = Math.round(st.wh / (st.covered / H)) / 1000;   // average kW\n        for (const k of Object.keys(store)) if (Number(k) < now - 28 * 86400000) delete store[k];\n        flow.set('cheapestHourDessLoad', store);\n    }\n}\n// Integrate the last total power from lastT until now (gaps over 10 minutes are skipped).\nif (st.lastT !== null && st.lastW !== null && now > st.lastT && now - st.lastT <= 10 * 60000) {\n    let t = st.lastT;\n    while (t < now) {\n        const hs = Math.floor(t / H) * H;\n        if (st.hour !== hs) { finishHour(); st.hour = hs; st.wh = 0; st.covered = 0; }\n        const end = Math.min(now, hs + H);\n        st.wh += st.lastW * (end - t) / H;\n        st.covered += end - t;\n        t = end;\n    }\n} else if (Math.floor(now / H) * H !== st.hour) {\n    finishHour(); st.hour = Math.floor(now / H) * H; st.wh = 0; st.covered = 0;\n}\nst.lastT = now;\nif (/^L[123]$/.test(msg.topic)) {\n    const v = Number(msg.payload);\n    if (msg.payload === null || msg.payload === '' || !Number.isFinite(v)) delete st.phase[msg.topic];   // phase not present\n    else st.phase[msg.topic] = v;\n}\nconst ph = Object.values(st.phase);\nst.lastW = ph.length ? Math.max(0, ph.reduce((s, v) => s + v, 0)) : null;\ncontext.set('st', st);\nnode.status(st.lastW === null ? { fill: 'grey', shape: 'ring', text: 'waiting for the GX' }\n    : { fill: 'green', shape: 'dot', text: Math.round(st.lastW) + ' W now, ' + Object.keys(store).length + ' hours learned' });\nreturn null;\n",
+    "outputs": 0,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 660,
+    "y": 2200,
+    "wires": []
+  },
+  {
+    "id": "a41b2c3d4e5f6000",
+    "type": "victron-input-custom",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "service": "com.victronenergy.system",
+    "path": "/Ac/Consumption/L1/Power",
+    "serviceObj": {
+      "service": "com.victronenergy.system",
+      "name": "com.victronenergy.system"
+    },
+    "pathObj": {
+      "path": "/Ac/Consumption/L1/Power",
+      "name": "AC Consumption L1 (W)",
+      "type": "float"
+    },
+    "name": "Consumption L1",
+    "onlyChanges": true,
+    "roundValues": "0",
+    "x": 170,
+    "y": 2140,
+    "wires": [
+      [
+        "b42c3d4e5f6a7000"
+      ]
+    ]
+  },
+  {
+    "id": "b42c3d4e5f6a7000",
+    "type": "change",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "name": "topic = L1",
+    "rules": [
+      {
+        "t": "set",
+        "p": "topic",
+        "pt": "msg",
+        "to": "L1",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 400,
+    "y": 2140,
+    "wires": [
+      [
+        "f3a4b5c6d7e80a39"
+      ]
+    ]
+  },
+  {
+    "id": "a51b2c3d4e5f6001",
+    "type": "victron-input-custom",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "service": "com.victronenergy.system",
+    "path": "/Ac/Consumption/L2/Power",
+    "serviceObj": {
+      "service": "com.victronenergy.system",
+      "name": "com.victronenergy.system"
+    },
+    "pathObj": {
+      "path": "/Ac/Consumption/L2/Power",
+      "name": "AC Consumption L2 (W)",
+      "type": "float"
+    },
+    "name": "Consumption L2",
+    "onlyChanges": true,
+    "roundValues": "0",
+    "x": 170,
+    "y": 2200,
+    "wires": [
+      [
+        "b52c3d4e5f6a7001"
+      ]
+    ]
+  },
+  {
+    "id": "b52c3d4e5f6a7001",
+    "type": "change",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "name": "topic = L2",
+    "rules": [
+      {
+        "t": "set",
+        "p": "topic",
+        "pt": "msg",
+        "to": "L2",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 400,
+    "y": 2200,
+    "wires": [
+      [
+        "f3a4b5c6d7e80a39"
+      ]
+    ]
+  },
+  {
+    "id": "a61b2c3d4e5f6002",
+    "type": "victron-input-custom",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "service": "com.victronenergy.system",
+    "path": "/Ac/Consumption/L3/Power",
+    "serviceObj": {
+      "service": "com.victronenergy.system",
+      "name": "com.victronenergy.system"
+    },
+    "pathObj": {
+      "path": "/Ac/Consumption/L3/Power",
+      "name": "AC Consumption L3 (W)",
+      "type": "float"
+    },
+    "name": "Consumption L3",
+    "onlyChanges": true,
+    "roundValues": "0",
+    "x": 170,
+    "y": 2260,
+    "wires": [
+      [
+        "b62c3d4e5f6a7002"
+      ]
+    ]
+  },
+  {
+    "id": "b62c3d4e5f6a7002",
+    "type": "change",
+    "z": "1bff9db5d5d24e43",
+    "g": "9b2c3d4e5f607182",
+    "name": "topic = L3",
+    "rules": [
+      {
+        "t": "set",
+        "p": "topic",
+        "pt": "msg",
+        "to": "L3",
+        "tot": "str"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 400,
+    "y": 2260,
+    "wires": [
+      [
+        "f3a4b5c6d7e80a39"
+      ]
+    ]
+  },
+  {
+    "id": "9b2c3d4e5f607182",
+    "type": "group",
+    "z": "1bff9db5d5d24e43",
+    "name": "9 — Consumption learning",
+    "style": {
+      "label": true
+    },
+    "nodes": [
+      "d1e2f3a4b5c60817",
+      "e2f3a4b5c6d70928",
+      "f3a4b5c6d7e80a39",
+      "a41b2c3d4e5f6000",
+      "b42c3d4e5f6a7000",
+      "a51b2c3d4e5f6001",
+      "b52c3d4e5f6a7001",
+      "a61b2c3d4e5f6002",
+      "b62c3d4e5f6a7002"
+    ],
+    "x": 48,
+    "y": 2020,
+    "w": 784,
+    "h": 340
   }
 ]
