@@ -8,7 +8,7 @@ This Node-RED flow runs on a Victron GX and plans the battery from **EnergyZero*
 
 There are two planners (`planner`):
 
-- **Optimizer** (default): simulates the battery over all known prices and chooses when to charge, self-consume or hold. It uses a **solar forecast** (Forecast.Solar, free, no key), the household **consumption learned from the GX**, the feed-in price and the battery's actual SoC, so it charges before a price peak, also when the cheapest hours come after it. With `keepFull` (default) every charge fills the battery to 100% (counting the solar expected before it is used), and the battery only discharges when the price is above what the stored energy cost plus the battery cost. See *Optimizer* below.
+- **Optimizer** (default): simulates the battery over all known prices and chooses when to charge, self-consume or hold. It uses a **solar forecast** (Forecast.Solar, free, no key), the household **consumption learned from the GX**, the feed-in price and the battery's actual SoC, so it charges before a price peak, also when the cheapest hours come after it. With `keepFull` (default) every charge fills the battery to 100% (counting the solar expected before it is used), and the battery only discharges when the price is above what the stored energy cost (or what refilling it later costs, if that is cheaper) plus the battery cost. See *Optimizer* below.
 - **Rules** (fallback): charges to `targetSoc` in the cheapest block of `chargeHours` consecutive hours per day. In every other period it self-consumes when the price is above what the stored energy cost plus the battery cost, and holds otherwise. The optimizer also falls back to this when the GX has not reported a battery SoC yet.
 
 Prices can be hourly or per 15 minutes (`priceInterval`). The plan is written into the GX's Dynamic ESS schedule slots, with DESS in **mode 4 (Node-RED)**. No VRM account, token or API is used.
@@ -40,7 +40,7 @@ Open the function node **`Edit me: site configuration (On Start tab)`**, switch 
 ```js
 // Planner
 planner: 'optimizer',            // 'optimizer' or 'rules'
-keepFull: true,                  // optimizer: charge to 100%, discharge only above the stored energy's cost
+keepFull: true,                  // optimizer: charge to 100%, discharge only above the stored energy's cost (or refill price)
 planStickiness: 0.01,            // optimizer: EUR per period to change a mode planned on the previous run
 
 // Charge window (rules planner)
@@ -150,7 +150,13 @@ It then searches all battery paths with **dynamic programming** over the SOC (2%
 With `keepFull: true` (default) two rules apply:
 
 - **Every charge fills the battery.** After charging from the grid, the battery must be at 100% when it next discharges. Solar surplus forecast in between counts, so on a sunny day the grid adds only what the sun will not. The charge slot's target is then below 100%, and the hold slots after it let the sun fill the rest. If 100% is out of reach before the known prices end (e.g. a charge fell behind and only one cheap hour is left), it charges as much as fits instead of skipping the charge; the next run continues once more prices are known.
-- **Discharge only above the cost.** The battery self-consumes only when the price is above *cost of the stored energy* ÷ `roundTripEfficiency` + `b_cycle_cost`. That cost is a running average of what went in: grid energy at the price paid, solar at its feed-in value (what exporting it would have earned). The planner starts from the costs along the previous run's plan (or the current cost), recomputes the cost along the resulting plan and plans again, at most 3 times (usually 2) until it no longer changes. If it has not settled by then, it keeps the last plan; the next run continues from there. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
+- **Discharge only above the cost.** The battery self-consumes only when the price is above *cost of the stored energy* ÷ `roundTripEfficiency` + `b_cycle_cost`. That cost is the lower of:
+  - *what it cost*: a running average of what went in, grid energy at the price paid, solar at its feed-in value (what exporting it would have earned);
+  - *what refilling it costs*: the cheapest price after that period in the known prices (or the end-of-plan value below).
+
+  Without the second, a charge on an expensive day would block the battery until a price beats that charge, possibly for days, and the full battery would leave no room for the cheap hours in between. When the energy can be replaced more cheaply later, using it now pays off, whatever it cost. When the battery was charged at about the cheapest price, the two are close.
+
+  The planner starts from the costs along the previous run's plan (or the current cost), recomputes the cost along the resulting plan and plans again, at most 3 times (usually 2) until it no longer changes. If it has not settled by then, it keeps the last plan; the next run continues from there. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
 
 Within these rules the optimizer still chooses the cheapest timing. It may hold above the threshold to keep energy for a higher peak later, and it skips charging when a full charge would cost more than it saves.
 
@@ -163,7 +169,7 @@ Some consequences:
 - It charges **before a price peak**, also when the cheapest hours of the day come after it (e.g. a €0.90 morning peak with the cheapest block at 21:00–24:00).
 - With `keepFull: false` it charges only as much as the plan needs, so a charge run may stop at e.g. 70%.
 - Consecutive charge periods become one slot with the SOC at the end of the run as target. The GX spreads the charge over the slot.
-- The dashed **threshold** is the discharge limit: cost of the stored energy ÷ efficiency + `b_cycle_cost` (with `keepFull: false`, the value of one more kWh from the battery later in the plan). It plays the same role as the rules planner's threshold, but it follows the energy actually in the battery.
+- The dashed **threshold** is the discharge limit: cost of the stored energy (or the refill price, if lower) ÷ efficiency + `b_cycle_cost` (with `keepFull: false`, the value of one more kWh from the battery later in the plan). It plays the same role as the rules planner's threshold, but it follows the energy actually in the battery.
 - It is kept light for the GX: a run over 48 hours of quarters takes about 30 ms on a laptop (an earlier version took about 10× longer and made Node-RED on a Cerbo GX unresponsive). The time is shown in the node status.
 - The optimizer does not export from the battery (`Restrictions` 1 in every discharging slot). It only plans for the household load.
 
