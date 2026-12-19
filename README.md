@@ -41,7 +41,7 @@ Open the function node **`Edit me: site configuration (On Start tab)`**, switch 
 // Planner
 planner: 'optimizer',            // 'optimizer' or 'rules'
 keepFull: true,                  // optimizer: charge to 100%, discharge only above the stored energy's cost (or refill price)
-planStickiness: 0.01,            // optimizer: EUR per period to change a mode planned on the previous run
+planStickiness: 0.01,            // optimizer: EUR per kWh moved to change a mode planned on the previous run
 
 // Charge window (rules planner)
 priceInterval: 60,               // 60 = hourly prices, 15 = quarter-hour prices
@@ -173,7 +173,7 @@ Some consequences:
 - It is kept light for the GX: a run over 48 hours of quarters takes about 30 ms on a laptop (an earlier version took about 10× longer and made Node-RED on a Cerbo GX unresponsive). The time is shown in the node status.
 - The optimizer does not export from the battery (`Restrictions` 1 in every discharging slot). It only plans for the household load.
 
-**Stable plans.** Every run sees slightly different inputs: the real SoC, an updated solar forecast, another learned hour of consumption. Near the end of a discharge, several periods with almost the same price compete for the last kWh, and such small differences would flip them between self-consume and hold. To prevent that, changing the mode of a period that was already planned on the previous run costs `planStickiness` (€0.01 per period). Near-ties keep the earlier choice, which also saves GX writes. Real changes, such as new prices, a clearly different SoC or a much worse forecast, outweigh it. In a simulation of 16 hourly runs with jittered SoC (±1.5%) and solar (±10%) on 15-minute prices, the number of changed periods dropped from about 40 to 5. The node status shows how many periods changed on each run.
+**Stable plans.** Every run sees slightly different inputs: the real SoC, an updated solar forecast, another learned hour of consumption. Near the end of a discharge, several periods with almost the same price compete for the last kWh, and such small differences would flip them between self-consume and hold. To prevent that, changing the mode of a period that was already planned on the previous run costs `planStickiness` (€0.01) per kWh the period moves: the discharge for self-consume, the grid charge for charge (the larger of the old and the new mode). A change must beat the old plan by more than 1 ct per kWh, so near-ties keep the earlier choice, which also saves GX writes. Because the cost scales with the energy, this works the same for hourly and quarter-hour prices and for small and large loads. (A fixed €0.01 per period, as before, was more than a quarter of self-consume at a few cents above the threshold could save, so periods planned as hold stayed hold.) Real changes, such as new prices, a clearly different SoC or a much worse forecast, outweigh it. In a simulation of 16 hourly runs with jittered SoC (±1.5%) and solar (±10%) on 15-minute prices, the number of changed periods dropped from about 40 to 5. The node status shows how many periods changed on each run.
 
 `Optimizer plan (per period)` shows one line per hour or quarter:
 
