@@ -158,7 +158,7 @@ With `keepFull: true` (default) two rules apply:
 
   The planner starts from the costs along the previous run's plan (or the current cost), recomputes the cost along the resulting plan and plans again, at most 3 times (usually 2) until it no longer changes. If it has not settled by then, it keeps the last plan; the next run continues from there. After a deploy, the last rules charge window or the cheap price of the last day is used as a starting point.
 
-Within these rules the optimizer still chooses the cheapest timing. It may hold above the threshold to keep energy for a higher peak later, and it skips charging when a full charge would cost more than it saves.
+Within these rules the optimizer still chooses the cheapest timing. Holding energy for a higher peak later is already in the threshold shown, so bars above the dashed line are self-consume (apart from near-ties kept by `planStickiness`). It skips charging when a full charge would cost more than it saves.
 
 The cost of a period is grid import × price − export × feed-in value + `b_cycle_cost` per kWh from the battery. `roundTripEfficiency` is split evenly over charging and discharging. Energy left in the battery at the end of the plan is valued at the average of the cheapest `chargeHours` of the last 24 known hours, because it saves that much charging later. Without that value, the plan would always empty the battery at the end.
 
@@ -169,7 +169,7 @@ Some consequences:
 - It charges **before a price peak**, also when the cheapest hours of the day come after it (e.g. a €0.90 morning peak with the cheapest block at 21:00–24:00).
 - With `keepFull: false` it charges only as much as the plan needs, so a charge run may stop at e.g. 70%.
 - Consecutive charge periods become one slot with the SOC at the end of the run as target. The GX spreads the charge over the slot.
-- The dashed **threshold** is the discharge limit: cost of the stored energy (or the refill price, if lower) ÷ efficiency + `b_cycle_cost` (with `keepFull: false`, the value of one more kWh from the battery later in the plan). It plays the same role as the rules planner's threshold, but it follows the energy actually in the battery.
+- The dashed **threshold** is the price from which discharging pays off: the value of the last kWh in the battery if it is kept (what refilling it costs, or a higher price later in the plan) ÷ efficiency + `b_cycle_cost`. With `keepFull` it is never below the discharge limit: cost of the stored energy (or the refill price, if lower) ÷ efficiency + `b_cycle_cost`. Cheap energy in the battery does not lower it below the refill price: using it now means buying it again later. Example: refill at €0.27 with efficiency 0.9 and `b_cycle_cost` 0.08 gives 0.27 / 0.9 + 0.08 ≈ €0.38, even when the energy in the battery cost €0.25. It plays the same role as the rules planner's threshold, but it follows the energy actually in the battery and the prices ahead.
 - It is kept light for the GX: a run over 48 hours of quarters takes about 30 ms on a laptop (an earlier version took about 10× longer and made Node-RED on a Cerbo GX unresponsive). The time is shown in the node status.
 - The optimizer does not export from the battery (`Restrictions` 1 in every discharging slot). It only plans for the household load.
 
